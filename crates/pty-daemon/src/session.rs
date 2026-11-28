@@ -404,17 +404,9 @@ impl Session {
         // prompt_toolkit's CPR round-trip through the browser WS exceeds its 2s timeout,
         // causing "WARNING: your terminal doesn't support CPR". Disable CPR probing.
         cmd.env("PROMPT_TOOLKIT_NO_CPR", "1");
-        // Don't leak a parent agent's non-interactive overrides into the user's shell: e.g. a
-        // daemon started from Claude Code inherits GIT_EDITOR=true, so `git commit` would
-        // "edit" with `true` and abort on an empty message instead of opening an editor.
-        for (k, _) in std::env::vars_os() {
-            let k = k.to_string_lossy();
-            if k == "CLAUDECODE" || k.starts_with("CLAUDE_CODE_") {
-                cmd.env_remove(k.as_ref());
-            }
-        }
-        if std::env::var_os("CLAUDECODE").is_some() {
-            cmd.env_remove("GIT_EDITOR");
+        // Git plumbing vars from whatever launched the daemon must not reach the user's shell.
+        for var in &["GIT_EDITOR", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES"] {
+            cmd.env_remove(var);
         }
         // Login shell + daimon's OSC 133 hooks (see integration.rs).
         crate::integration::configure(&mut cmd, kind);
