@@ -65,7 +65,7 @@ export default defineConfig({
             { name: "highlight", test: /node_modules[\\/]highlight\.js[\\/]/ },
             { name: "markdown", test: /node_modules[\\/](marked|dompurify)[\\/]/ },
             { name: "wraith", test: /node_modules[\\/]wraithterm[\\/]/ },
-            { name: "ui-vendor", test: /node_modules[\\/](@radix-ui|@floating-ui|@tanstack|cmdk|lucide-react|sonner|vaul)[\\/]/ },
+            { name: "ui-vendor", test: /node_modules[\\/](@radix-ui|@floating-ui|@tanstack|lucide-react|sonner)[\\/]/ },
             // Plugin runtime: loaded only when a plugin needs it (see lib/daimon/plugins.ts).
             { name: "plugin-tailwind", test: /node_modules[\\/]tailwindcss[\\/]/ },
             { name: "plugin-sucrase", test: /node_modules[\\/](sucrase|lines-and-columns|ts-interface-checker)[\\/]/ },
