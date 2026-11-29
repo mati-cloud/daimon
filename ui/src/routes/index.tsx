@@ -459,6 +459,13 @@ function Daimon() {
   useEffect(() => {
     const off = shell.onContext((_tabId, ctx) => {
       if ((ctx as { gitPending?: boolean }).gitPending) { setGitPending(true); return; }
+      // A prompt with pwd but neither gitPending nor gitBranch means the cwd is not a
+      // repo (daimon-cli only flags gitPending inside one) — clear any stale git state.
+      if (ctx.pwd !== undefined && ctx.gitBranch === undefined && !(ctx as { gitPending?: boolean }).gitPending) {
+        setGitPending(false); setGitBranch(null); setGitDirty(false);
+        setGitAhead(0); setGitBehind(0); setGitAdded(0); setGitRemoved(0);
+        return;
+      }
       if (ctx.gitBranch !== undefined) { setGitBranch(ctx.gitBranch || null); setGitPending(false); }
       if (ctx.gitDirty !== undefined) setGitDirty(!!ctx.gitDirty);
       if (ctx.gitAhead !== undefined) setGitAhead(Number(ctx.gitAhead) || 0);

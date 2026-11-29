@@ -71,6 +71,12 @@ fi
 log "building pty-daemon + daimon CLI (release)..."
 cargo build --release --manifest-path "$ROOT/Cargo.toml" -p pty-daemon -p daimon
 
+# Batteries-included cd/ls: compile zoxide + eza and place them next to pty-daemon so the
+# shell integration (DAIMON_VENDOR_DIR) aliases cd/ls to them — no system install needed.
+log "vendoring zoxide + eza (batteries-included)..."
+cargo install --quiet --root "$ROOT/target/release/vendor" zoxide eza
+cp "$ROOT/target/release/vendor/bin/zoxide" "$ROOT/target/release/vendor/bin/eza" "$ROOT/target/release/"
+
 # ── 2. UI ─────────────────────────────────────────────────────────────────────
 log "building UI..."
 # wraithterm fork (patched terminal engine) — clone next to the repo and build
@@ -200,6 +206,7 @@ build_windows() {
   rm -rf "$stage/app/src" "$stage/app/assets" "$stage/ui/dist" "$stage/app/build" "$stage/app/artifacts"
   cp -r "$ROOT/app/src" "$stage/app/src" && cp -r "$ROOT/app/assets" "$stage/app/assets" && cp -r "$ROOT/ui/dist" "$stage/ui/dist" \
     && cp "$ROOT/target/release/pty-daemon" "$stage/target/release/" \
+    && cp "$ROOT/target/release/zoxide" "$ROOT/target/release/eza" "$stage/target/release/" \
     && cp "$ROOT/app/electrobun.config.ts" "$stage/app/" || return 1
   # The Windows app starts its daemon with `wsl.exe -d <this distro>`.
   printf '%s' "${WSL_DISTRO_NAME:-}" > "$stage/app/wsl-distro"

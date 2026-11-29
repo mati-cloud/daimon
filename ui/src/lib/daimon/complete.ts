@@ -59,10 +59,15 @@ export async function completeNative(
 
   // History: full-input prefix matches, most-recent first, replace the whole line.
   // These take priority over filesystem completions so "cd pro" still shows "cd projects/daimon/".
+  // Skipped for cd/pushd: those full-line matches ignore the cwd and surface dirs from
+  // unrelated paths. The native engine's complete_cd already returns cwd-validated recent
+  // dirs as token-replace suggestions, so for cd the full-line history is redundant and wrong.
+  const cmd0 = input.trimStart().split(/\s+/)[0];
+  const skipLineHistory = cmd0 === "cd" || cmd0 === "pushd";
   const lowerInput = input.toLowerCase();
   const historyItems: Suggestion[] = [];
   const seen = new Set<string>();
-  for (let i = history.length - 1; i >= 0; i--) {
+  for (let i = history.length - 1; !skipLineHistory && i >= 0; i--) {
     const h = history[i]!;
     if (h.toLowerCase().startsWith(lowerInput) && h.length > input.length && !seen.has(h)) {
       seen.add(h);

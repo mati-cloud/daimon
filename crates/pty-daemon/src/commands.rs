@@ -49,54 +49,81 @@ fn rename_target(path: &str) -> String {
     }
 }
 
+/// Parsed fields from `git status --porcelain=v1 -b` output (no line counts; caller adds those).
+pub struct StatusParsed {
+    pub branch: String,
+    pub upstream: Option<String>,
+    pub ahead: i32,
+    pub behind: i32,
+    pub staged: Vec<(String, String, Option<String>)>,   // (xy, path, from)
+    pub unstaged: Vec<(String, String, Option<String>)>,
+    pub untracked: Vec<String>,
+}
+
+pub fn parse_git_status(raw: &str) -> StatusParsed {
+    let mut branch = String::new();
+    let mut upstream: Option<String> = None;
+    let mut ahead = 0i32;
+    let mut behind = 0i32;
+    let mut staged: Vec<(String, String, Option<String>)> = vec![];
+    let mut unstaged: Vec<(String, String, Option<String>)> = vec![];
+    let mut untracked: Vec<String> = vec![];
+
+    for line in raw.lines() {
+        if let Some(rest) = line.strip_prefix("## ") {
+            // ## main...origin/main [ahead 1, behind 2]   |   ## No commits yet on main
+            let rest = rest.strip_prefix("No commits yet on ").unwrap_or(rest);
+            let parts: Vec<&str> = rest.splitn(2, "...").collect();
+            branch = parts[0].split(' ').next().unwrap_or("").to_string();
+            if let Some(info) = parts.get(1) {
+                upstream = info.split(' ').next().map(|s| s.to_string()).filter(|s| !s.is_empty());
+                if let Some(a) = info.split("ahead ").nth(1) {
+                    ahead = a.split([',', ']']).next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+                }
+                if let Some(b) = info.split("behind ").nth(1) {
+                    behind = b.split([',', ']']).next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+                }
+            }
+        } else if line.len() >= 3 {
+            let xy = &line[..2];
+            let raw_path = &line[3..];
+            if xy == "??" {
+                untracked.push(raw_path.to_string());
+            } else {
+                let (path, from) = match raw_path.split_once(" -> ") {
+                    Some((old, new)) => (new.to_string(), Some(old.to_string())),
+                    None => (raw_path.to_string(), None),
+                };
+                let x = &xy[..1];
+                let y = &xy[1..];
+                if x != " " && x != "?" { staged.push((x.to_string(), path.clone(), from.clone())); }
+                if y != " " && y != "?" { unstaged.push((y.to_string(), path, None)); }
+            }
+        }
+    }
+
+    StatusParsed { branch, upstream, ahead, behind, staged, unstaged, untracked }
+}
+
+/// Parse `git diff --numstat HEAD` output into (added, removed) totals.
+pub fn parse_numstat_totals(raw: &str) -> (u64, u64) {
+    let mut added = 0u64;
+    let mut removed = 0u64;
+    for line in raw.lines() {
+        let mut cols = line.split('\t');
+        added += cols.next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+        removed += cols.next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+    }
+    (added, removed)
+}
+
 pub fn git_status(cwd: &str) -> Value {
     match run("git", &["--no-pager", "--no-optional-locks", "status", "--porcelain=v1", "-b"], Some(cwd)) {
         Err(e) => json!({ "error": e }),
         Ok(raw) => {
-            let mut branch = String::new();
-            let mut upstream: Option<String> = None;
-            let mut ahead = 0i32;
-            let mut behind = 0i32;
-            let mut staged: Vec<(String, String, Option<String>)> = vec![];
-            let mut unstaged: Vec<(String, String, Option<String>)> = vec![];
-            let mut untracked: Vec<String> = vec![];
-
-            for line in raw.lines() {
-                if let Some(rest) = line.strip_prefix("## ") {
-                    // ## main...origin/main [ahead 1, behind 2]   |   ## No commits yet on main
-                    let rest = rest.strip_prefix("No commits yet on ").unwrap_or(rest);
-                    let parts: Vec<&str> = rest.splitn(2, "...").collect();
-                    branch = parts[0].split(' ').next().unwrap_or("").to_string();
-                    if let Some(info) = parts.get(1) {
-                        upstream = info.split(' ').next().map(|s| s.to_string()).filter(|s| !s.is_empty());
-                        if let Some(a) = info.split("ahead ").nth(1) {
-                            ahead = a.split([',', ']']).next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
-                        }
-                        if let Some(b) = info.split("behind ").nth(1) {
-                            behind = b.split([',', ']']).next().and_then(|s| s.trim().parse().ok()).unwrap_or(0);
-                        }
-                    }
-                } else if line.len() >= 3 {
-                    let xy = &line[..2];
-                    let raw_path = &line[3..];
-                    if xy == "??" {
-                        untracked.push(raw_path.to_string());
-                    } else {
-                        // Renames/copies: "old -> new"
-                        let (path, from) = match raw_path.split_once(" -> ") {
-                            Some((old, new)) => (new.to_string(), Some(old.to_string())),
-                            None => (raw_path.to_string(), None),
-                        };
-                        let x = &xy[..1];
-                        let y = &xy[1..];
-                        if x != " " && x != "?" { staged.push((x.to_string(), path.clone(), from.clone())); }
-                        if y != " " && y != "?" { unstaged.push((y.to_string(), path, None)); }
-                    }
-                }
-            }
-
-            let staged_stats = if staged.is_empty() { Default::default() } else { numstat_map(cwd, &["--cached"]) };
-            let unstaged_stats = if unstaged.is_empty() { Default::default() } else { numstat_map(cwd, &[]) };
+            let s = parse_git_status(&raw);
+            let staged_stats = if s.staged.is_empty() { Default::default() } else { numstat_map(cwd, &["--cached"]) };
+            let unstaged_stats = if s.unstaged.is_empty() { Default::default() } else { numstat_map(cwd, &[]) };
             let to_json = |items: Vec<(String, String, Option<String>)>, stats: &std::collections::HashMap<String, (u64, u64)>| -> Vec<Value> {
                 items.into_iter().map(|(xy, path, from)| {
                     let mut v = json!({ "xy": xy, "path": path });
@@ -105,22 +132,19 @@ pub fn git_status(cwd: &str) -> Value {
                     v
                 }).collect()
             };
-            let staged = to_json(staged, &staged_stats);
-            let unstaged = to_json(unstaged, &unstaged_stats);
+            let staged = to_json(s.staged, &staged_stats);
+            let unstaged = to_json(s.unstaged, &unstaged_stats);
 
             // Line counts of tracked changes vs HEAD — same numbers the shell prompt hook reports,
             // so the UI can refresh its status line without waiting for the next prompt.
-            let (mut added, mut removed) = (0u64, 0u64);
-            if !staged.is_empty() || !unstaged.is_empty() {
-                if let Ok(numstat) = run("git", &["--no-pager", "--no-optional-locks", "diff", "--numstat", "HEAD"], Some(cwd)) {
-                    for line in numstat.lines() {
-                        let mut cols = line.split('\t');
-                        added += cols.next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
-                        removed += cols.next().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
-                    }
-                }
-            }
-            json!({ "branch": branch, "upstream": upstream, "ahead": ahead, "behind": behind, "staged": staged, "unstaged": unstaged, "untracked": untracked, "added": added, "removed": removed })
+            let (added, removed) = if !staged.is_empty() || !unstaged.is_empty() {
+                run("git", &["--no-pager", "--no-optional-locks", "diff", "--numstat", "HEAD"], Some(cwd))
+                    .map(|r| parse_numstat_totals(&r))
+                    .unwrap_or_default()
+            } else {
+                (0, 0)
+            };
+            json!({ "branch": s.branch, "upstream": s.upstream, "ahead": s.ahead, "behind": s.behind, "staged": staged, "unstaged": unstaged, "untracked": s.untracked, "added": added, "removed": removed })
         }
     }
 }
@@ -505,6 +529,69 @@ mod tests {
     use super::*;
 
     fn locals(names: &[&str]) -> std::collections::HashSet<String> { names.iter().map(|s| s.to_string()).collect() }
+
+    #[test]
+    fn parse_status_branch_ahead_behind() {
+        let raw = "## main...origin/main [ahead 2, behind 1]\n";
+        let s = parse_git_status(raw);
+        assert_eq!(s.branch, "main");
+        assert_eq!(s.upstream.as_deref(), Some("origin/main"));
+        assert_eq!(s.ahead, 2);
+        assert_eq!(s.behind, 1);
+    }
+
+    #[test]
+    fn parse_status_no_commits_yet() {
+        let raw = "## No commits yet on feature/new\n";
+        let s = parse_git_status(raw);
+        assert_eq!(s.branch, "feature/new");
+        assert!(s.upstream.is_none());
+        assert_eq!(s.ahead, 0);
+        assert_eq!(s.behind, 0);
+    }
+
+    #[test]
+    fn parse_status_staged_unstaged_untracked() {
+        let raw = "## main...origin/main\nM  src/foo.rs\n M src/bar.rs\n?? new.rs\n";
+        let s = parse_git_status(raw);
+        assert_eq!(s.staged.len(), 1);
+        assert_eq!(s.staged[0].1, "src/foo.rs");
+        assert_eq!(s.unstaged.len(), 1);
+        assert_eq!(s.unstaged[0].1, "src/bar.rs");
+        assert_eq!(s.untracked, vec!["new.rs"]);
+    }
+
+    #[test]
+    fn parse_status_rename() {
+        let raw = "## main\nR  new.rs -> old.rs\n";
+        let s = parse_git_status(raw);
+        assert_eq!(s.staged[0].2.as_deref(), Some("new.rs"));
+        assert_eq!(s.staged[0].1, "old.rs");
+    }
+
+    #[test]
+    fn parse_numstat_sums_lines() {
+        let raw = "5\t3\tsrc/foo.rs\n10\t0\tsrc/bar.rs\n-\t-\tbinary.bin\n";
+        let (a, r) = parse_numstat_totals(raw);
+        assert_eq!(a, 15);
+        assert_eq!(r, 3);
+    }
+
+    #[test]
+    fn rename_target_braces() {
+        assert_eq!(rename_target("src/{old.rs => new.rs}"), "src/new.rs");
+        assert_eq!(rename_target("src/{foo => bar}/lib.rs"), "src/bar/lib.rs");
+    }
+
+    #[test]
+    fn rename_target_arrow() {
+        assert_eq!(rename_target("old.rs => new.rs"), "new.rs");
+    }
+
+    #[test]
+    fn rename_target_plain() {
+        assert_eq!(rename_target("src/lib.rs"), "src/lib.rs");
+    }
 
     #[test]
     fn decorations_fold_synced_remotes_and_drop_origin_head() {

@@ -15,10 +15,16 @@ pub fn run() -> anyhow::Result<()> {
         .unwrap_or(0);
 
     let mut obj = serde_json::Map::new();
-    obj.insert("pwd".into(),        serde_json::Value::String(pwd));
+    obj.insert("pwd".into(),        serde_json::Value::String(pwd.clone()));
     obj.insert("exitCode".into(),   serde_json::Value::Number(exit_code.into()));
-    // Signal the daemon to fetch git info and push a GitContext event.
-    obj.insert("gitPending".into(), serde_json::Value::Bool(true));
+    // Signal the daemon to fetch git info — but only when the cwd is actually inside a
+    // repository. maybe_repo is a cheap stat walk for a `.git` (or GIT_DIR); opening the
+    // repo with libgit2 just to answer "is this a repo?" would cost far more per prompt,
+    // and the daemon does the real git read asynchronously anyway. In ~ or /tmp this skips
+    // the git fetch entirely.
+    if maybe_repo(&pwd) {
+        obj.insert("gitPending".into(), serde_json::Value::Bool(true));
+    }
 
     // Env vars plugins asked for (`watchEnv`), e.g. KUBECONFIG or OS_REGION_NAME: only
     // the shell has them, and only the requested ones leave it.

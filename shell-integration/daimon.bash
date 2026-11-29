@@ -42,6 +42,13 @@ fi
 # Force color in pipes — grep --color=auto suppresses color when stdout is not a TTY
 alias grep='grep --color=always'
 
+# Bundled Rust tools (batteries-included): zoxide replaces cd, eza replaces ls. Guarded so
+# dev builds (no vendored bins) and a missing var fall back to the native cd/ls.
+if [[ -n "${DAIMON_VENDOR_DIR-}" ]]; then
+  [[ -x "$DAIMON_VENDOR_DIR/zoxide" ]] && eval "$("$DAIMON_VENDOR_DIR/zoxide" init bash --cmd cd)"
+  [[ -x "$DAIMON_VENDOR_DIR/eza" ]] && alias ls="$DAIMON_VENDOR_DIR/eza"
+fi
+
 # PROMPT_COMMAND runs the user's prompt commands between these two: the first keeps the
 # command's exit code (and hands it on as $?), the last emits the prompt marker.
 _daimon_save_status() {
