@@ -295,6 +295,11 @@ export function Composer({
         return;
       }
     }
+    // Several path matches, no shared prefix left to extend. If the user has typed a partial
+    // name (non-empty basename) and a ghost of the top match is shown, Tab takes it (like →).
+    // Just drilled into a dir (empty basename) → open the list to pick instead.
+    const typedBasename = resolvedToken.slice(resolvedToken.lastIndexOf("/") + 1);
+    if (current.length > 1 && isPath && currentGhost && typedBasename) { accept(0, current, resolvedToken); return; }
     if (current.length > 1) { dismissed.current = false; setOpen(true); return; }
     if (historyGhost) { setInputValue(valueRef.current + historyGhost); setOpen(false); return; }
   };

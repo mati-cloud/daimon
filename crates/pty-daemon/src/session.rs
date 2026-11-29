@@ -467,6 +467,7 @@ impl Session {
                         // OSC 8 hyperlinks pass through: xterm and the block renderer both handle them.
                         let data = strip_osc133(&strip_pty_modes(&raw));
 
+                        let mut alt_exit_implicit = false;
                         {
                             let mut s = st.lock().unwrap();
                             if cmd_start {
@@ -487,6 +488,11 @@ impl Session {
                             }
                             if prompt {
                                 s.running = false;
+                                // A prompt while still flagged alt-screen means the program left
+                                // the alt screen without emitting 1049l (e.g. SIGINT'd mid-launch,
+                                // before it installed its cleanup). Tell the UI so it leaves
+                                // interactive mode — otherwise the composer stays hidden.
+                                alt_exit_implicit = s.alt_screen;
                                 s.alt_screen = false;
                                 if let Some(ctx) = extract_context_json(&raw) { s.context = Some(ctx); }
                             }
@@ -499,7 +505,7 @@ impl Session {
                         if alt_enter {
                             let _ = tx.blocking_send(SessionEvent::AltScreenEnter { tab_id: tid.clone() });
                         }
-                        if alt_exit {
+                        if alt_exit || alt_exit_implicit {
                             let _ = tx.blocking_send(SessionEvent::AltScreenExit { tab_id: tid.clone() });
                         }
                         if cmd_start {
