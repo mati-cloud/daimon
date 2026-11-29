@@ -55,14 +55,7 @@ fn main() -> Result<()> {
     // PATH for the commands the daemon runs (see shell_env.rs).
     shell_env::init();
 
-    if has("--exit-with-parent") {
-        std::thread::spawn(|| {
-            let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
-            info!("parent app exited — shutting down");
-            daemon_info::unpublish(daemon_info::port());
-            std::process::exit(0);
-        });
-    }
+    let exit_with_parent = has("--exit-with-parent");
 
     tokio::runtime::Runtime::new()?.block_on(async {
         let port = daemon_info::port();
@@ -90,17 +83,45 @@ fn main() -> Result<()> {
         let db = Arc::new(store::Store::open()?);
         info!("daimon pty-daemon listening on 127.0.0.1:{port}, socket {}", sock_path.display());
 
-        let shutdown_port = port;
-        tokio::spawn(async move {
-            let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
-            tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = term.recv() => {} }
-            daemon_info::unpublish(shutdown_port);
-            std::process::exit(0);
-        });
-
         // Share SessionManager between TCP (output broadcast) and UNIX (command handling).
         let (event_tx, event_rx) = tokio::sync::mpsc::channel::<session::SessionEvent>(1024);
         let mgr = Arc::new(tokio::sync::Mutex::new(session::SessionManager::new(event_tx.clone())));
+
+        // Shutdown: SIGKILL every session's process group so no command outlives the daemon,
+        // then exit. Covers both the signal path and the --exit-with-parent stdin-close path.
+        let shutdown = {
+            let mgr = mgr.clone();
+            move || {
+                let mgr = mgr.clone();
+                async move {
+                    mgr.lock().await.kill_all();
+                    daemon_info::unpublish(port);
+                    std::process::exit(0);
+                }
+            }
+        };
+
+        {
+            let shutdown = shutdown.clone();
+            tokio::spawn(async move {
+                let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
+                tokio::select! { _ = tokio::signal::ctrl_c() => {}, _ = term.recv() => {} }
+                shutdown().await;
+            });
+        }
+        if exit_with_parent {
+            let shutdown = shutdown.clone();
+            tokio::spawn(async move {
+                // The app holds our stdin open; EOF means it exited.
+                let mut stdin = tokio::io::stdin();
+                let mut buf = [0u8; 256];
+                use tokio::io::AsyncReadExt;
+                while let Ok(n) = stdin.read(&mut buf).await { if n == 0 { break; } }
+                info!("parent app exited — shutting down");
+                shutdown().await;
+            });
+        }
+
         let db2 = db.clone();
         let mgr2 = mgr.clone();
         tokio::spawn(async move {

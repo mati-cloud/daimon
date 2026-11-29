@@ -104,7 +104,20 @@ export const subscribeProbe = (fn: () => void): (() => void) => { probeSubscribe
 
 // Pending request/response promises keyed by req_id
 let reqSeq = 0;
-const pendingRequests = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
+const pendingRequests = new Map<string, Pending>();
+
+/**
+ * Settle a pending request from a daemon response. `ok` is authoritative: an
+ * `ok:true` with `data:null` resolves null (a real "no such thing" answer),
+ * never rejected as unreachable. Only `!ok` rejects — with the daemon's error
+ * string, or "daemon unreachable" when there's no payload at all.
+ */
+export function settle(p: Pending, ok: boolean, data: unknown): void {
+  if (ok) { p.resolve(data); return; }
+  const d = data as { error?: unknown } | null;
+  p.reject(new Error(typeof d?.error === "string" ? d.error : data == null ? "daemon unreachable" : String(data)));
+}
 
 // ── Command channel: host IPC proxy ─────────────────────────────────────────
 // All commands (write, resize, attach, git queries, etc.) go through the Bun host.
@@ -154,11 +167,7 @@ window.addEventListener("daimon:rpc-reply", (e: Event) => {
   const p = pendingRequests.get(ev.req_id);
   if (p) {
     pendingRequests.delete(ev.req_id);
-    if (ev.ok) p.resolve(ev.data);
-    else {
-      const d = ev.data as { error?: unknown } | null;
-      p.reject(new Error(typeof d?.error === "string" ? d.error : ev.data == null ? "daemon unreachable" : String(ev.data)));
-    }
+    settle(p, ev.ok, ev.data);
   }
 });
 
@@ -241,11 +250,7 @@ async function connect() {
       const p = pendingRequests.get(ev.req_id);
       if (p) {
         pendingRequests.delete(ev.req_id);
-        if (ev.ok) p.resolve(ev.data);
-        else {
-          const d = ev.data as { error?: unknown } | null;
-          p.reject(new Error(typeof d?.error === "string" ? d.error : ev.data == null ? "daemon unreachable" : String(ev.data)));
-        }
+        settle(p, ev.ok, ev.data);
       }
     }
   };

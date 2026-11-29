@@ -318,6 +318,9 @@ export function takeRedraw(tabId: string): boolean {
   return redrawPending.delete(tabId);
 }
 
+/** Mark a tab for repaint on its next inline-terminal mount (e.g. tab switch back to a live TUI). */
+export function markRedraw(tabId: string) { redrawPending.add(tabId); }
+
 export function sendRaw(tabId: string, data: string) {
   if (data === "\x03" && !isAltScreen(tabId)) {
     lastInterruptAt.set(tabId, Date.now());
@@ -651,7 +654,12 @@ export async function run(
       if (recentInterrupt && !done && !sigintCleanupTimer) {
         sigintCleanupTimer = setTimeout(() => { sigintCleanupTimer = null; if (!done) cleanup({ cancelled: true }); }, 600);
       }
-      if (!commandStarted && !isInteractive && !isStreamingInteractive && !resume) return; // discard shell echo before OSC 133;C
+      // Strong, unambiguous TUI markers (alt-screen, mouse-enable, hide-cursor) are never shell
+      // echo, so they must bypass the pre-commandStarted discard below: a non-alt-screen TUI like
+      // claude emits \x1b[?25l in its first frame, which the daemon sends just before the OSC 133;C
+      // command-start marker — discarding it would leave the TUI forever undetected.
+      const strongTui = TUI_ALTMOUSE_RE.test(data);
+      if (!commandStarted && !isInteractive && !isStreamingInteractive && !resume && !strongTui) return; // discard shell echo before OSC 133;C
       if (isAltScreen(tabId)) { sawAltScreen = true; return; }
       // Buffer every byte for replay
       appendReplay(tabId, data);
@@ -674,7 +682,7 @@ export async function run(
       const accumulated = rawRun ?? "";
       const weakTui = rawRun !== null && rawRun.length > 0
         && TUI_HOME_RE.test(accumulated) && TUI_ERASE_RE.test(accumulated);
-      if (!detectedTUI && !recentInterrupt && (TUI_ALTMOUSE_RE.test(data) || weakTui)) {
+      if (!detectedTUI && !recentInterrupt && (strongTui || weakTui)) {
         detectedTUI = true;
         tuiLive = true;
         // Keep normalBuf — logs before the TUI/spinner phase are valid output to preserve

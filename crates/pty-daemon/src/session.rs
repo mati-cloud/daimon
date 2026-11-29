@@ -867,14 +867,29 @@ impl SessionManager {
 
     pub fn close(&mut self, tab_id: &str) {
         if let Some(session) = self.sessions.remove(tab_id) {
-            // Force-kill the shell's process group so any running commands die immediately.
-            #[cfg(unix)]
-            if let Some(pid) = session._shell_pid {
-                unsafe { libc::killpg(pid as libc::pid_t, libc::SIGKILL); }
-            }
+            kill_session(&session);
         }
     }
+
+    /// SIGKILL every session's process group. Called on daemon shutdown so no command
+    /// outlives the daemon (a program that ignores the PTY's SIGHUP would otherwise orphan).
+    pub fn kill_all(&mut self) {
+        for session in self.sessions.values() {
+            kill_session(session);
+        }
+        self.sessions.clear();
+    }
 }
+
+/// Force-kill the shell's process group so any running commands die immediately.
+#[cfg(unix)]
+fn kill_session(session: &Session) {
+    if let Some(pid) = session._shell_pid {
+        unsafe { libc::killpg(pid as libc::pid_t, libc::SIGKILL); }
+    }
+}
+#[cfg(not(unix))]
+fn kill_session(_session: &Session) {}
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
