@@ -39,7 +39,7 @@ export const STREAMING_INTERACTIVE_RE = /^\s*(ssh\b|sftp\b|mosh\b|nc\s+|ncat\s+|
 // Commands that need the inline terminal (alt-screen TUI).
 // Only list commands where we MUST route before any output (interactive shells, exec/attach).
 // All other TUI apps (vim, k9s, claude, htop, etc.) are auto-detected via TUI_ALTMOUSE_RE / TUI_HOME_RE+TUI_ERASE_RE on first output.
-const INTERACTIVE_RE = /^\s*(scp|ipmitool|ipmi|kubectl\s+(exec|attach|debug)|oc\s+(exec|attach)|docker\s+(exec|run\s+-it?)|podman\s+(exec|run\s+-it?)|sudo\s+(-[siSI]\s+)?(-u\s+\S+\s+)?(-[siSI]\s+)?(su|bash|zsh|sh|fish)\b|su\s+|bash\s+-i|zsh\s+-i|python\s+-c|python3\s+-c)/;
+export const INTERACTIVE_RE = /^\s*(scp|ipmitool|ipmi|kubectl\s+(exec|attach|debug)|oc\s+(exec|attach)|docker\s+(exec|run\s+-it?)|podman\s+(exec|run\s+-it?)|sudo\s+(-[siSI]\s+)?(-u\s+\S+\s+)?(-[siSI]\s+)?(su|bash|zsh|sh|fish)\b|su\s+|bash\s+-i|zsh\s+-i|python\s+-c|python3\s+-c)/;
 
 // Sequences unambiguously from a full-screen TUI, safe to trigger on a single chunk:
 // alt-screen (\x1b[?1049h/l), mouse tracking (\x1b[?1000h), hide-cursor (\x1b[?25l).
