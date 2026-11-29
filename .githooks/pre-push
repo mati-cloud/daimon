@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+# git exports SDKROOT pointing at the Command Line Tools SDK, whose .tbd stubs
+# carry an `arm64e.x1` arch token that older `ld` cannot parse, breaking the
+# link step. Unset so cargo falls back to the active (Xcode) SDK.
+unset SDKROOT
+echo "[pre-push] running tests..."
+make test

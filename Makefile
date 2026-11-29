@@ -1,4 +1,4 @@
-.PHONY: dev build \
+.PHONY: dev build bootstrap \
         test test-backend test-cli test-ui test-wraithterm \
         install
 
@@ -16,7 +16,12 @@ build:
 
 # ── Tests ─────────────────────────────────────────────────────────────────────
 
-test-backend:
+# Point git at the versioned hooks dir. Idempotent; run as a test prereq so a
+# fresh clone self-wires on its first `make test` (and thus before any push).
+bootstrap:
+	@git config core.hooksPath .githooks
+
+test-backend: bootstrap
 	cargo build -p pty-daemon $(CARGO_FLAGS)
 	cargo nextest run $(CARGO_NEXTEST_FLAGS)
 
