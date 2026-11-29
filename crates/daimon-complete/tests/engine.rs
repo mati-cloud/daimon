@@ -136,11 +136,20 @@ fn flag_only_specs_load() {
 
 #[test]
 fn git_add_returns_dirty_files() {
-    let cwd = env!("CARGO_MANIFEST_DIR");
-    let root = std::path::Path::new(cwd).parent().unwrap().parent().unwrap();
-    let r = complete("git add ", root.to_str().unwrap());
-    assert!(!r.is_empty(), "git add returned no dirty files in {root:?}");
+    // Build an isolated repo with one untracked file so the result is deterministic
+    // and independent of this checkout's working-tree state.
+    let dir = std::env::temp_dir().join(format!("daimon-git-add-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    git2::Repository::init(&dir).unwrap();
+    std::fs::write(dir.join("dirty.txt"), "x").unwrap();
+
+    let r = complete("git add ", dir.to_str().unwrap());
+    let _ = std::fs::remove_dir_all(&dir);
+
+    assert!(!r.is_empty(), "git add returned no dirty files in {dir:?}");
     assert!(r.iter().all(|s| matches!(s.kind, SuggestionKind::File | SuggestionKind::Dir)));
+    assert!(r.iter().any(|s| s.text == "dirty.txt"), "expected dirty.txt");
 }
 
 #[test]
