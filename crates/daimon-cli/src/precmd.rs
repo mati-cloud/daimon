@@ -144,7 +144,12 @@ fn diff_line_counts(out: Option<std::process::Output>) -> (usize, usize) {
         Some(o) if o.status.success() => o.stdout,
         _ => return (0, 0),
     };
-    let text = String::from_utf8_lossy(&out);
+    sum_numstat(&String::from_utf8_lossy(&out))
+}
+
+/// Sum columns 0 (added) and 1 (removed) of `git diff --numstat` output.
+/// Binary files report `-` in both columns, which don't parse and are skipped.
+fn sum_numstat(text: &str) -> (usize, usize) {
     let mut added = 0usize;
     let mut removed = 0usize;
     for line in text.lines() {
@@ -157,3 +162,24 @@ fn diff_line_counts(out: Option<std::process::Output>) -> (usize, usize) {
     (added, removed)
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::sum_numstat;
+
+    #[test]
+    fn sums_added_and_removed_columns() {
+        assert_eq!(sum_numstat("3\t2\tfile.rs\n10\t0\tother.rs\n"), (13, 2));
+    }
+
+    #[test]
+    fn empty_input_is_zero() {
+        assert_eq!(sum_numstat(""), (0, 0));
+    }
+
+    #[test]
+    fn binary_files_report_dashes_and_are_skipped() {
+        // git numstat prints "-\t-\timg.png" for binary files
+        assert_eq!(sum_numstat("-\t-\timg.png\n5\t1\tcode.rs\n"), (5, 1));
+    }
+}
