@@ -283,18 +283,9 @@ export function Composer({
     // Paths with several matches complete like a shell: the part they share, then the list.
     const isPath = currentTop?.kind === "file" || currentTop?.kind === "dir";
     if (current.length === 1 || (current.length > 0 && currentGhost && !isPath)) {
-      const final = accept(0, current, resolvedToken);
-      // Shell-like: Tab on a unique directory drills in — list its contents (incl. hidden).
-      // accept() set dismissed=true and closed the dropdown, and the auto-open effect excludes
-      // dir items, so re-complete the new buffer and open the listing directly.
-      if (current[0]!.kind === "dir" && current[0]!.value.endsWith("/")) {
-        const cwdStr = "/" + cwd.join("/");
-        const inner = await completeNative(final, cwdStr, history, historyTs, sessionId || undefined);
-        if (valueRef.current === final && inner.items.length > 0) {
-          setItems(inner.items); setToken(inner.token);
-          dismissed.current = false; setOpen(true);
-        }
-      }
+      // Shell-like: unique match completes + trailing slash, dropdown stays closed.
+      // Second Tab on the drilled-in buffer re-completes and opens the listing.
+      accept(0, current, resolvedToken);
       return;
     }
     if (current.length > 1 && isPath) {

@@ -22,9 +22,10 @@ const { Composer } = await import("./Composer");
 
 afterEach(cleanup);
 
-// Tab on a fully-typed unique directory appends `/` and drills into its listing — the native
-// engine includes hidden entries. Regression guard for the acceptGhost dir-drill-in branch.
-test("Tab on a unique directory appends / and opens its listing (incl. hidden)", async () => {
+// Shell-like: first Tab on a unique directory appends `/` and keeps the dropdown closed.
+// The listing (incl. hidden entries) only opens on a second Tab. Regression guard for the
+// acceptGhost unique-match branch.
+test("Tab on a unique directory appends / without opening its listing", async () => {
   render(<Composer cwd={["home"]} ctx="t" history={[]} onSubmit={() => {}} />);
   const ta = screen.getByRole("textbox") as HTMLTextAreaElement;
 
@@ -35,6 +36,23 @@ test("Tab on a unique directory appends / and opens its listing (incl. hidden)",
   fireEvent.keyDown(ta, { key: "Tab" });
 
   await waitFor(() => expect(ta.value).toBe("cd projects/"));
+  expect(screen.queryByText("projects/sub/")).toBeNull();
+});
+
+// Second Tab on the drilled-in buffer opens the listing (incl. hidden entries).
+test("Second Tab on a directory opens its listing (incl. hidden)", async () => {
+  render(<Composer cwd={["home"]} ctx="t" history={[]} onSubmit={() => {}} />);
+  const ta = screen.getByRole("textbox") as HTMLTextAreaElement;
+
+  fireEvent.change(ta, { target: { value: "cd projects" } });
+  await waitFor(() => {});
+  fireEvent.keyDown(ta, { key: "Tab" });
+  await waitFor(() => expect(ta.value).toBe("cd projects/"));
+
+  // Let the completion effect populate the `cd projects/` listing before the second Tab.
+  await waitFor(() => {});
+  fireEvent.keyDown(ta, { key: "Tab" });
+
   await waitFor(() => {
     expect(screen.getByText("projects/.hidden/")).toBeDefined();
     expect(screen.getByText("projects/sub/")).toBeDefined();
