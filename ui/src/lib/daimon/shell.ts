@@ -686,7 +686,18 @@ export async function run(
         detectedTUI = true;
         tuiLive = true;
         // Keep normalBuf — logs before the TUI/spinner phase are valid output to preserve
-        notifyTui(tabId, true);
+        // If the alt-screen enter sequence is in this chunk, flip alt-screen state now rather
+        // than waiting for the daemon's altScreenEnter event. The event can lose the race, and
+        // the inline terminal mounts once (deps [isTuiActive]) choosing its engine from the
+        // alt-screen flag — mount as headless then flip too late and the pane stays blank until
+        // a tab switch forces a remount. applyAltScreen also fires the TUI listener.
+        // Ask the program to repaint once BlockView mounts the inline terminal. The app drew its
+        // first frame to the PTY before the terminal existed; a plain fit() may land at the same
+        // size and send no SIGWINCH, so without this the pane stays blank until a tab switch (which
+        // marks a redraw) forces one. mount's takeRedraw() consumes this.
+        markRedraw(tabId);
+        if (!isAltScreen(tabId) && FULLSCREEN_MODE.test(data)) { cancelAltExit(tabId); applyAltScreen(tabId, true); }
+        else notifyTui(tabId, true);
         // fall through — continue feeding the parser so Block output stays live during TUI
       }
       // Inline TUI (prompt_toolkit full_screen=False): accumulate frames, keep only the last.

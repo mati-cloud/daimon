@@ -337,6 +337,16 @@
 }
 .block-ring[data-ring="on"]::after { opacity: 1; }
 
+/* Minimap "jump to block" flash: brief glow when a mark is clicked. */
+@keyframes block-flash {
+  0%   { box-shadow: 0 0 0 2px color-mix(in oklab, var(--signal) 60%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.block-ring[data-flash="on"] { animation: block-flash 1.4s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .block-ring[data-flash="on"] { animation: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .modal-panel, .popover-panel { animation-name: modal-fade-in; }
   .modal-panel[data-state="closed"], .popover-panel[data-state="closed"] { animation-name: modal-fade-out; }

@@ -1972,7 +1972,7 @@ export function Daimon() {
             pointerDownRef.current = true;
             markUserScroll();
           }}
-          className={`flex-1 overflow-y-auto px-6 py-8 ${minimapEnabled && !paneHideBar && pane.blocks.length > 0 ? "pr-[84px]" : ""} ${isFocused ? "" : "cursor-pointer"}`}
+          className={`flex-1 overflow-y-auto px-6 py-8 ${minimapEnabled && !paneHideBar && pane.blocks.length > 0 ? "pr-[44px]" : ""} ${isFocused ? "" : "cursor-pointer"}`}
           style={{ "--terminal-font-size": fontSize + "px" } as React.CSSProperties}
           onClick={() => {
             if (!isFocused)
@@ -1990,7 +1990,7 @@ export function Daimon() {
                 const pinned = pane.blocks.filter((b) => pinnedBlockIds.has(b.id));
                 if (pinned.length === 0) return null;
                 return (
-                  <div className="sticky top-0 z-10 border-b border-border/60 bg-card/90 backdrop-blur-sm px-4 py-2 space-y-2">
+                  <div data-pinned-strip className="sticky top-0 z-10 border-b border-border/60 bg-card/90 backdrop-blur-sm px-4 py-2 space-y-2">
                     <div className="font-mono text-[10px] text-muted-foreground/60 uppercase tracking-widest flex items-center gap-1.5">
                       <span>Pinned</span>
                     </div>
@@ -2102,7 +2102,9 @@ export function Daimon() {
         {minimapEnabled && !paneHideBar && pane.blocks.length > 0 && (
           <Minimap
             getContainer={() => scrollContainersRef.current.get(paneSessionId) ?? null}
-            deps={`${pane.blocks.length}:${pane.blocks.at(-1)?.ms ?? 0}:${pane.blocks.at(-1)?.out.length ?? 0}`}
+            deps={`${pane.blocks.length}:${pane.blocks.at(-1)?.ms ?? 0}:${pane.blocks.at(-1)?.out.length ?? 0}:${pinnedBlockIds.size}`}
+            blocks={pane.blocks}
+            pinnedBlockIds={pinnedBlockIds}
           />
         )}
         <div
