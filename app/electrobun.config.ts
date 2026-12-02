@@ -10,11 +10,6 @@ const payload: Record<string, string> = {
   "../target/release/pty-daemon": "pty-daemon",
   // The CLI (`daimon setup`, `daimon plugin`, shell hooks), shipped inside the installed app.
   "../target/release/daimon": "daimon-cli",
-  // Batteries-included cd/ls: bundled next to pty-daemon, aliased by the shell integration
-  // via DAIMON_VENDOR_DIR. Built by build.sh (`cargo install`); the existsSync filter below
-  // drops them from dev bundles where they weren't compiled.
-  "../target/release/zoxide": "zoxide",
-  "../target/release/eza": "eza",
   // macOS: native window dragging, loaded from next to the bundled main process (macWindowDrag.ts).
   ...(process.platform === "darwin" && { "src/bun/libDaimonDrag.dylib": "bun/libDaimonDrag.dylib" }),
   // Windows app built from WSL: the distro its (Linux) daemon runs in.

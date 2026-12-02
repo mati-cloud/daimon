@@ -85,11 +85,6 @@ pub fn configure(cmd: &mut CommandBuilder, shell: Option<Shell>) {
     if dir.is_some() && shell.is_some() {
         if let Some(bin) = cli_bin() {
             cmd.env("DAIMON_BIN", bin);
-            // The app bundle ships zoxide/eza next to the CLI; the integration scripts alias
-            // cd/ls to them from here. Absent in dev builds, where the guards fall back to native.
-            if let Some(dir) = bin.parent() {
-                cmd.env("DAIMON_VENDOR_DIR", dir);
-            }
         }
     }
 }

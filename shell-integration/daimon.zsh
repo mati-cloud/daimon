@@ -16,13 +16,6 @@ fi
 # Force color in pipes — grep --color=auto suppresses color when stdout is not a TTY
 alias grep='grep --color=always'
 
-# Bundled Rust tools (batteries-included): zoxide replaces cd, eza replaces ls. Guarded so
-# dev builds (no vendored bins) and a missing var fall back to the native cd/ls.
-if [[ -n "${DAIMON_VENDOR_DIR-}" ]]; then
-  [[ -x "$DAIMON_VENDOR_DIR/zoxide" ]] && eval "$("$DAIMON_VENDOR_DIR/zoxide" init zsh --cmd cd)"
-  [[ -x "$DAIMON_VENDOR_DIR/eza" ]] && alias ls="$DAIMON_VENDOR_DIR/eza"
-fi
-
 _daimon_precmd() {
   local code=$?
   DAIMON_EXIT_CODE=$code "$DAIMON_BIN" precmd

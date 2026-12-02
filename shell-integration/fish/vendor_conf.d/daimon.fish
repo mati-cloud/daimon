@@ -29,13 +29,6 @@ function grep --wraps grep
     command grep --color=always $argv
 end
 
-# Bundled Rust tools (batteries-included): zoxide replaces cd, eza replaces ls. Guarded so
-# dev builds (no vendored bins) and a missing var fall back to the native cd/ls.
-if set -q DAIMON_VENDOR_DIR
-    test -x "$DAIMON_VENDOR_DIR/zoxide"; and "$DAIMON_VENDOR_DIR/zoxide" init fish --cmd cd | source
-    test -x "$DAIMON_VENDOR_DIR/eza"; and alias ls="$DAIMON_VENDOR_DIR/eza"
-end
-
 set -g fish_greeting
 
 set -g __daimon_status 0
