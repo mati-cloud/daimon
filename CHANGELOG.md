@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.18.0](https://github.com/mati-cloud/daimon/compare/v0.17.0...v0.18.0) (2026-12-02)
+
+
+### Features
+
+* add zoxide/eza bundling, git optimizations, and UI tests ([03ad444](https://github.com/mati-cloud/daimon/commit/03ad44406d06c2179c574ebcb95551089d07e1dc))
+* **ui:** peek history runs as blocks, mark fromHistory ([2931e8e](https://github.com/mati-cloud/daimon/commit/2931e8e1dac75d3585119277cc8c514ac72266cf))
+
+
+### Bug Fixes
+
+* **pty-daemon:** detect implicit alt-screen exit on prompt without clear sequence ([cd0a34c](https://github.com/mati-cloud/daimon/commit/cd0a34ca7af53d32f5b5e0c935eba3a1ec6c492b))
+* **pty-daemon:** remove git plumbing vars from shell environment ([f547f5c](https://github.com/mati-cloud/daimon/commit/f547f5c4fffb7a916cfad474a940f8582a6c8e63))
+
 ## [0.17.0](https://github.com/mati-cloud/daimon/compare/v0.16.2...v0.17.0) (2026-11-28)
 
 
