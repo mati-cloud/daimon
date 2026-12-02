@@ -1,5 +1,6 @@
 import { useRef, useState, useEffect, useCallback } from "react";
 import { XIcon } from "lucide-react";
+import { fmtTime } from "@/lib/daimon/datetime";
 
 function dayKey(ts: number): string {
   const d = new Date(ts);
@@ -8,19 +9,6 @@ function dayKey(ts: number): string {
 
 function formatDaySeparator(ts: number): string {
   return new Date(ts).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" });
-}
-
-function formatTime(ts: number): string {
-  const d = new Date(ts);
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true, timeZoneName: "short",
-  }).formatToParts(d);
-  const hour = parts.find(p => p.type === "hour")?.value ?? "";
-  const minute = parts.find(p => p.type === "minute")?.value ?? "";
-  const second = parts.find(p => p.type === "second")?.value ?? "";
-  const period = (parts.find(p => p.type === "dayPeriod")?.value ?? "").toUpperCase();
-  const tz = parts.find(p => p.type === "timeZoneName")?.value ?? "";
-  return `${hour}:${minute}:${second} ${period} ${tz}`;
 }
 
 const MIN_H = 120;
@@ -130,7 +118,7 @@ export function HistoryPanel({
               </span>
               {row.ts !== undefined ? (
                 <span className="font-mono text-[11px] text-muted-foreground/40 shrink-0 group-hover:text-muted-foreground/60 transition-colors">
-                  {formatTime(row.ts)}
+                  {fmtTime(row.ts)}
                 </span>
               ) : (
                 <span className="font-mono text-[11px] text-muted-foreground/20 shrink-0">—</span>

@@ -8,7 +8,8 @@ import { MarkdownDiffView, MarkdownModeToggle } from "./MarkdownDiffView";
 import { isMarkdownPath, useMarkdownRendered, toggleMarkdownRendered } from "@/lib/daimon/markdownMode";
 import { fetchLinkPreview, previewUrls, useLinkPreviewsEnabled, useRemoteImage, type LinkPreview } from "@/lib/daimon/linkPreview";
 import { displayPath } from "@/lib/daimon/world";
-import { shell, getLatestProbe, subscribeProbe, type ActivityProbe, type ProbeProcess } from "@/lib/daimon/rpc";
+import { fmtDateTime } from "@/lib/daimon/datetime";
+import { shell, getLatestProbe, subscribeProbe, openInBrowser, type ActivityProbe, type ProbeProcess } from "@/lib/daimon/rpc";
 import { sendRaw, resizePty, getTuiReplayBuffer, getAltScreen, onAltScreenChange, takeRedraw, STREAMING_INTERACTIVE_RE, abandonRun, looksLikeYaml, splitHtmlLines } from "@/lib/daimon/shell";
 import type { Block, Out, LsEntry, GitStatusFile, GitBranchNode, GitLogRef } from "@/lib/daimon/shell";
 import { inTerminal, mountTui, writeClipboard, type TuiTerminal, type GridSnapshot } from "@/lib/daimon/tuiTerminal";
@@ -289,18 +290,18 @@ function linkifyAll(text: string, onPathClick: ((path: string) => void) | undefi
 
   const urlRe = new RegExp(URL_RE.source, "g");
   while ((m = urlRe.exec(text)) !== null) {
+    const url = m[0];
     chunks.push({
       start: m.index,
-      end: m.index + m[0].length,
+      end: m.index + url.length,
       node: (
         <a
           key={key++}
-          href={m[0]}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-signal underline underline-offset-2 hover:text-signal/80 break-all"
+          href={url}
+          onClick={(e) => { e.preventDefault(); openInBrowser(url); }}
+          className="text-signal underline underline-offset-2 hover:text-signal/80 break-all cursor-pointer"
         >
-          {m[0]}
+          {url}
         </a>
       ),
     });
@@ -1092,7 +1093,7 @@ function BlockModeHints({ open }: { open: boolean }) {
   return (
     <span
       data-state={open ? "open" : "closed"}
-      className="block-mode-hints popover-panel pointer-events-none flex items-center gap-1 rounded-md border border-signal/30 bg-card/90 px-2 py-0.5 shadow-sm"
+      className="block-mode-hints popover-panel pointer-events-none absolute right-2 top-1 z-20 flex items-center gap-1 rounded-md border border-signal/30 bg-card/95 glass px-2 py-0.5 shadow-md"
     >
       {actions.map(([k, label], ai) => (
         <span key={k} className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
@@ -2349,7 +2350,7 @@ function SelectableLine({ children, onSearch }: { children: React.ReactNode; onS
           x={menu.x} y={menu.y}
           onCopy={() => { const t = selRef.current || getSel(); if (t) { navigator.clipboard.writeText(t); toast.success("Copied"); } }}
           onSearch={onSearch && selRef.current ? () => onSearch!(selRef.current) : null}
-          onOpenUrl={isUrl ? () => window.open(selRef.current, "_blank", "noopener,noreferrer") : null}
+          onOpenUrl={isUrl ? () => openInBrowser(selRef.current) : null}
           onClose={() => setMenu(null)}
         />
       )}
@@ -2796,9 +2797,8 @@ function LinkCard({ p }: { p: LinkPreview }) {
   return (
     <a
       href={p.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="group/card flex max-w-[560px] overflow-hidden rounded-md border border-line/50 bg-card/40 transition-colors hover:border-signal/40 hover:bg-card/70"
+      onClick={(e) => { e.preventDefault(); openInBrowser(p.url); }}
+      className="group/card flex max-w-[560px] overflow-hidden rounded-md border border-line/50 bg-card/40 transition-colors hover:border-signal/40 hover:bg-card/70 cursor-pointer"
     >
       <span className="w-[3px] shrink-0 bg-signal/60" aria-hidden />
       <span className="flex min-w-0 flex-1 flex-col gap-1 px-3 py-2.5">
@@ -3012,7 +3012,7 @@ function BlockViewImpl({ block, modeActive = false, isPinned = false, isSelected
           <HistoryIcon className="size-3 shrink-0" />
           <span>from history</span>
           {block.ts && (
-            <span className="text-[oklch(0.65_0.08_280)]/60 ml-1">{new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(block.ts))}</span>
+            <span className="text-[oklch(0.65_0.08_280)]/60 ml-1">{fmtDateTime(block.ts)}</span>
           )}
         </div>
       )}
@@ -3054,10 +3054,12 @@ function BlockViewImpl({ block, modeActive = false, isPinned = false, isSelected
         )}
         <span className="ml-auto shrink-0 flex items-center gap-3">
           {isPinned && <PinIcon className="size-3 text-signal/70" aria-label="pinned" />}
-          <BlockModeHints open={modeActive} />
           <BlockMeta block={block} />
         </span>
       </header>
+      {/* Super-shift mode hints: absolute popover over the header's right edge so it never
+          steals width from the command input (which would otherwise force it to wrap). */}
+      <BlockModeHints open={modeActive} />
       {/* Activity probe drill-down */}
       {activityProbe && probeOpen && (() => {
         // Build tree: map ppid → children, roots = processes with no parent in list

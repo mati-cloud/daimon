@@ -144,6 +144,10 @@ pub enum SessionCommand {
     BlockSearch { req_id: String, query: String, limit: usize },
     /// Search history by substring.
     HistorySearch { req_id: String, query: String, limit: usize },
+    /// Delete a command everywhere (history row + matching blocks). Empty cwd = all cwds.
+    CommandDelete { req_id: String, input: String, cwd: String },
+    /// Newest captured block output for a command (empty cwd = any cwd). Null when none.
+    BlockOutput { req_id: String, input: String, cwd: String },
     /// Set a preference value.
     PrefSet { req_id: String, key: String, value: String },
     /// Get a preference value.
@@ -498,16 +502,11 @@ impl Session {
                             }
                         }
 
-                        let _ = tx.blocking_send(SessionEvent::Output {
-                            tab_id: tid.clone(),
-                            data: data.clone(),
-                        });
-                        if alt_enter {
-                            let _ = tx.blocking_send(SessionEvent::AltScreenEnter { tab_id: tid.clone() });
-                        }
-                        if alt_exit || alt_exit_implicit {
-                            let _ = tx.blocking_send(SessionEvent::AltScreenExit { tab_id: tid.clone() });
-                        }
+                        // CommandStart must precede this read's Output: when a fast command's
+                        // 133;C, output and 133;A all land in one read, the UI flips its
+                        // "command started" gate on CommandStart and would otherwise discard
+                        // the Output that arrived first, losing the whole block's output.
+                        // The command echo is in an earlier read (already gated out), not here.
                         if cmd_start {
                             let command = st.lock().unwrap().command.clone();
                             let _ = tx.blocking_send(SessionEvent::CommandStart { tab_id: tid.clone(), command });
@@ -520,6 +519,16 @@ impl Session {
                                     activity_probe(probe_tid, pid, probe_st, probe_tx);
                                 });
                             }
+                        }
+                        let _ = tx.blocking_send(SessionEvent::Output {
+                            tab_id: tid.clone(),
+                            data: data.clone(),
+                        });
+                        if alt_enter {
+                            let _ = tx.blocking_send(SessionEvent::AltScreenEnter { tab_id: tid.clone() });
+                        }
+                        if alt_exit || alt_exit_implicit {
+                            let _ = tx.blocking_send(SessionEvent::AltScreenExit { tab_id: tid.clone() });
                         }
                         if prompt {
                             let ctx = extract_context_json(&raw).unwrap_or_default();
@@ -953,6 +962,34 @@ mod tests {
 
         assert!(got_output, "expected output containing hello_daimon");
         assert!(got_exit, "expected exit event");
+    }
+
+    /// CommandStart is sent before the command's Output (regression: a fast command whose
+    /// 133;C, output and prompt coalesce into one PTY read lost its output because the UI
+    /// discarded Output that arrived before CommandStart flipped its gate).
+    #[tokio::test]
+    async fn command_start_precedes_output() {
+        let (tx, mut rx) = mpsc::channel(256);
+        let session = Session::spawn("tab-ord".into(), tx, None, crate::session::git_mux()).unwrap();
+        session.write("echo marker_xyz\nexit\n", None).unwrap();
+
+        let mut seen_cmd_start = false;
+        while let Ok(Some(ev)) = tokio::time::timeout(
+            std::time::Duration::from_secs(5), rx.recv()).await
+        {
+            match ev {
+                SessionEvent::CommandStart { .. } => seen_cmd_start = true,
+                // The chunk carrying the command's own output must not arrive before a
+                // CommandStart (shell echo of the typed line is fine before it).
+                SessionEvent::Output { data, .. } if data.contains("marker_xyz") && !data.contains("echo marker_xyz") => {
+                    assert!(seen_cmd_start, "Output with command result arrived before CommandStart");
+                    break;
+                }
+                SessionEvent::Exit { .. } => break,
+                _ => {}
+            }
+        }
+        assert!(seen_cmd_start, "expected a CommandStart event");
     }
 
     /// Two sessions don't interfere — each gets its own output.

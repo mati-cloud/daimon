@@ -237,6 +237,42 @@ impl Store {
         Ok(())
     }
 
+    /// Newest block's output_json for a command. When `cwd` is non-empty it's scoped to
+    /// that cwd. Returns None when no block ever captured this command (history-only entry).
+    pub fn block_output_latest(&self, input: &str, cwd: &str) -> Result<Option<String>> {
+        let conn = self.0.lock().unwrap();
+        let row = if cwd.is_empty() {
+            conn.query_row(
+                "SELECT output_json FROM blocks WHERE input=?1 ORDER BY ts DESC LIMIT 1",
+                params![input], |r| r.get::<_, String>(0),
+            )
+        } else {
+            conn.query_row(
+                "SELECT output_json FROM blocks WHERE input=?1 AND cwd=?2 ORDER BY ts DESC LIMIT 1",
+                params![input, cwd], |r| r.get::<_, String>(0),
+            )
+        };
+        match row {
+            Ok(j) => Ok(Some(j)),
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Delete a command "everywhere": its history row (by cmd) and all matching block
+    /// rows. When `cwd` is non-empty, block deletion is scoped to that cwd; otherwise
+    /// every block with this input is removed. Returns rows deleted across both tables.
+    pub fn command_delete(&self, input: &str, cwd: &str) -> Result<usize> {
+        let conn = self.0.lock().unwrap();
+        let mut n = conn.execute("DELETE FROM history WHERE cmd=?1", params![input])?;
+        n += if cwd.is_empty() {
+            conn.execute("DELETE FROM blocks WHERE input=?1", params![input])?
+        } else {
+            conn.execute("DELETE FROM blocks WHERE input=?1 AND cwd=?2", params![input, cwd])?
+        };
+        Ok(n)
+    }
+
     /// FTS5 search across block inputs. Returns matching blocks newest-first.
     pub fn blocks_search(&self, query: &str, limit: usize) -> Result<Vec<BlockRow>> {
         let conn = self.0.lock().unwrap();
@@ -343,5 +379,73 @@ impl Store {
         drop(stmt);
         conn.execute("INSERT OR REPLACE INTO prefs(key,value) VALUES('zsh_imported','1')", [])?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::{params, Connection};
+
+    // Mirrors command_delete's two DELETEs against an in-memory DB (Store::open is path-bound).
+    fn delete(conn: &Connection, input: &str, cwd: &str) -> usize {
+        let mut n = conn.execute("DELETE FROM history WHERE cmd=?1", params![input]).unwrap();
+        n += if cwd.is_empty() {
+            conn.execute("DELETE FROM blocks WHERE input=?1", params![input]).unwrap()
+        } else {
+            conn.execute("DELETE FROM blocks WHERE input=?1 AND cwd=?2", params![input, cwd]).unwrap()
+        };
+        n
+    }
+
+    fn seed() -> Connection {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE history(cmd TEXT, ts INT);
+             CREATE TABLE blocks(input TEXT, cwd TEXT, ts INT, output_json TEXT);
+             INSERT INTO history VALUES('ls',1);
+             INSERT INTO blocks VALUES('ls','/a',1,'[1]'),('ls','/b',1,'[3]'),('pwd','/a',1,'[4]');",
+        ).unwrap();
+        c
+    }
+
+    // Mirrors block_output_latest: newest matching block's output, cwd-scoped when set.
+    fn latest(conn: &Connection, input: &str, cwd: &str) -> Option<String> {
+        let r = if cwd.is_empty() {
+            conn.query_row("SELECT output_json FROM blocks WHERE input=?1 ORDER BY ts DESC LIMIT 1", params![input], |r| r.get::<_, String>(0))
+        } else {
+            conn.query_row("SELECT output_json FROM blocks WHERE input=?1 AND cwd=?2 ORDER BY ts DESC LIMIT 1", params![input, cwd], |r| r.get::<_, String>(0))
+        };
+        match r { Ok(j) => Some(j), Err(rusqlite::Error::QueryReturnedNoRows) => None, Err(e) => panic!("{e}") }
+    }
+
+    #[test]
+    fn block_output_latest_picks_newest_and_scopes_cwd() {
+        let c = seed();
+        c.execute("INSERT INTO blocks VALUES('ls','/a',2,'[2]')", []).unwrap(); // a second, newer /a run
+        assert_eq!(latest(&c, "ls", "").as_deref(), Some("[2]"));   // newest across cwds (ts=2)
+        assert_eq!(latest(&c, "ls", "/b").as_deref(), Some("[3]")); // scoped to /b
+        assert_eq!(latest(&c, "nope", ""), None);                   // history-only: no block
+    }
+
+    #[test]
+    fn delete_cwd_scoped_keeps_other_cwds() {
+        let c = seed();
+        let n = delete(&c, "ls", "/a"); // history row + 1 block in /a
+        assert_eq!(n, 2);
+        let blocks: i64 = c.query_row("SELECT COUNT(*) FROM blocks WHERE input='ls'", [], |r| r.get(0)).unwrap();
+        assert_eq!(blocks, 1); // /b survives
+        let hist: i64 = c.query_row("SELECT COUNT(*) FROM history", [], |r| r.get(0)).unwrap();
+        assert_eq!(hist, 0);
+    }
+
+    #[test]
+    fn delete_empty_cwd_removes_all_blocks() {
+        let c = seed();
+        let n = delete(&c, "ls", ""); // history row + both ls blocks
+        assert_eq!(n, 3);
+        let blocks: i64 = c.query_row("SELECT COUNT(*) FROM blocks WHERE input='ls'", [], |r| r.get(0)).unwrap();
+        assert_eq!(blocks, 0);
+        let other: i64 = c.query_row("SELECT COUNT(*) FROM blocks WHERE input='pwd'", [], |r| r.get(0)).unwrap();
+        assert_eq!(other, 1); // unrelated command untouched
     }
 }

@@ -10,6 +10,17 @@ test("private-marker CSI sequences are stripped, colours kept", () => {
   expect(normalizeTerminal("a\x1b[>4m\x1b[Kb\r")).not.toContain("\x1b[>");
 });
 
+// Multi-line progress region redrawn in place via cursor-up (charmbracelet/lipgloss, docker
+// pull, cargo) must collapse to the final frame, not pile every frame's lines up.
+test("cursor-up multi-line redraw collapses to the final frame", () => {
+  // Three frames of a 2-line bar; each later frame moves up 2 lines (\x1b[2A) and repaints.
+  // Each line clears first (\r\x1b[K) then writes — how cursor-addressed UIs redraw.
+  const frame = (pct: string) => `\r\x1b[Kbar ${pct}\n\r\x1b[Kbar ${pct}\n`;
+  const raw = frame("10%") + "\x1b[2A" + frame("50%") + "\x1b[2A" + frame("99%");
+  const lines = normalizeTerminal(raw).split("\n").filter((l) => l.trim());
+  expect(lines).toEqual(["bar 99%", "bar 99%"]);
+});
+
 // A table printed after a preamble banner (kubectl via a wrapper that logs first) still renders
 // as a table, with the banner kept as a leading lines block.
 test("table after a preamble banner is detected", () => {

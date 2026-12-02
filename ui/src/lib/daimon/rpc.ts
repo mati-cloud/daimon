@@ -370,6 +370,8 @@ export const shell = {
     request<{ id: string; session_id: string; input: string; cwd: string; ctx: string; ts: number; exit_code: number; output_json: string; ssh?: string }[]>({ type: "blockRecent", limit: limit ?? 200 }),
   blockSearch:         (query: string, limit?: number) => request<{ id: string; session_id: string; input: string; cwd: string; ctx: string; ts: number; exit_code: number; output_json: string; ssh?: string }[]>({ type: "blockSearch", query, limit: limit ?? 50 }),
   blockClear:          (session_id: string) => request<boolean>({ type: "blockClear", session_id }),
+  commandDelete:       (input: string, cwd: string) => request<boolean>({ type: "commandDelete", input, cwd }),
+  blockOutput:         (input: string, cwd: string) => request<string | null>({ type: "blockOutput", input, cwd }),
   prefSet:             (key: string, value: string) => request<boolean>({ type: "prefSet", key, value }),
   prefGet:             (key: string) => request<string | null>({ type: "prefGet", key }),
   /** `plugins`: plugin protocol version; missing on daemons that predate plugins. */

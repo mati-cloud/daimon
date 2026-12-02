@@ -509,8 +509,50 @@ function renderTermLine(line: string, carry: SgrCarry): string {
   return out + pre;
 }
 
+/** Vertical cursor moves / screen erase that redraw a multi-line region in place (no alt-screen):
+ * ESC[nA up, ESC[nB down, ESC[nE/F next/prev line, ESC[n;mH or ESC[nd absolute row, ESC[J erase
+ * down. Progress UIs built on cursor addressing (charmbracelet/lipgloss, docker pull, cargo,
+ * tqdm multi-bar) repaint their block this way; without replaying it every frame piles up. */
+const VERT_CTRL_RE = /\x1b\[\d*[ABEF]|\x1b\[\d*(?:;\d*)?[Hfd]|\x1b\[[0-2]?J/;
+const VERT_TOKEN_RE = /\x1b\[\d*(?:;\d*)?[Hfd]|\x1b\[\d*[ABEFJ]|\n|[^\n\x1b]+|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[^[\]]|\x1b/gu;
+
+/** Replay vertical cursor motion + erase-down onto a line grid, collapsing in-place block
+ * redraws to the final frame. Each grid row keeps its raw text (intra-line \r / ESC[K etc. are
+ * left for renderTermLine). Horizontal column within a row is not tracked across rows: a repaint
+ * that rewrites whole lines (the common case) overwrites correctly; a mid-line jump falls back to
+ * appending, which renderTermLine still cleans per line. */
+function collapseVertical(raw: string): string {
+  const rows: string[] = [""];
+  let r = 0; // cursor row (0-based into rows)
+  const num = (t: string) => { const n = parseInt(t.slice(2), 10); return isNaN(n) ? 1 : n; };
+  for (const m of raw.matchAll(VERT_TOKEN_RE)) {
+    const t = m[0];
+    if (t === "\n") { r++; if (r >= rows.length) rows.push(""); else rows[r] = ""; continue; }
+    if (t.startsWith("\x1b[")) {
+      const f = t[t.length - 1]!;
+      if (f === "A") { r = Math.max(0, r - num(t)); continue; }
+      if (f === "B") { r += num(t); while (r >= rows.length) rows.push(""); continue; }
+      if (f === "F") { r = Math.max(0, r - num(t)); rows[r] = ""; continue; }
+      if (f === "E") { r += num(t); while (r >= rows.length) rows.push(""); rows[r] = ""; continue; }
+      if (f === "H" || f === "f") { r = Math.max(0, num(t) - 1); while (r >= rows.length) rows.push(""); rows[r] = ""; continue; }
+      if (f === "d") { r = Math.max(0, num(t) - 1); while (r >= rows.length) rows.push(""); continue; }
+      if (f === "J") {
+        const a = parseInt(t.slice(2, -1), 10) || 0;
+        if (a === 0) { rows.length = r + 1; }        // erase below (and rest of this row)
+        else if (a === 1) { for (let i = 0; i < r; i++) rows[i] = ""; }
+        else { rows.length = 0; rows.push(""); r = 0; } // erase all
+        continue;
+      }
+      rows[r] += t; continue; // other CSI: leave for renderTermLine
+    }
+    rows[r] += t; // text or stray ESC
+  }
+  return rows.join("\n");
+}
+
 /** Collapse in-place redraws so each logical line keeps only what a terminal would show. */
 export function normalizeTerminal(raw: string): string {
+  if (VERT_CTRL_RE.test(raw)) raw = collapseVertical(raw);
   if (!LINE_CTRL_RE.test(raw)) return raw;
   const carry: SgrCarry = { sgr: SGR_NONE };
   return raw.replace(/\r+\n/g, "\n").split("\n").map((l) => renderTermLine(l, carry)).join("\n");

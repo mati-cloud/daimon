@@ -2589,12 +2589,14 @@ export function Daimon() {
                 onQueryChange={setGlobalSearchQuery}
                 results={globalSearchResults}
                 loading={globalSearchLoading}
-                onSelect={(cmd, cwd) => {
-                  submit(`cd ${JSON.stringify(cwd)} && ${cmd}`);
-                }}
-                onPeek={(run) => {
+                onPeek={async (run) => {
                   let out: import("@/lib/daimon/shell").Out[] = [];
-                  try { out = JSON.parse(run.output_json ?? "[]"); } catch { /* ignore */ }
+                  // Search result may lack output (history-only entry, or a block outside the
+                  // recent-2000 window). Fall back to a scoped DB lookup for the newest matching block.
+                  let json = run.output_json;
+                  if (!json) { try { json = (await shell.blockOutput(run.input, run.cwd)) ?? ""; } catch { /* ignore */ } }
+                  try { out = JSON.parse(json || "[]"); } catch { /* ignore */ }
+                  if (out.length === 0) return; // nothing captured anywhere — don't inject a hollow block
                   const histBlock: import("@/lib/daimon/shell").Block = {
                     id: `hist-${run.ts}-${Math.random().toString(36).slice(2)}`,
                     input: run.input,
@@ -2618,6 +2620,10 @@ export function Daimon() {
                 onClose={() => {
                   setGlobalSearchOpen(false);
                   setGlobalSearchQuery("");
+                }}
+                onDelete={(input, cwd) => {
+                  shell.commandDelete(input, cwd);
+                  setGlobalSearchResults(prev => prev.filter(r => !(r.input === input && r.cwd === cwd)));
                 }}
               />
               {/* Search overlay */}

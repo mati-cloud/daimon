@@ -226,6 +226,20 @@ pub async fn dispatch(cmd: SessionCommand, mgr: Arc<Mutex<SessionManager>>, db: 
             let ok = tokio::task::spawn_blocking(move || db.blocks_delete_session(&session_id).is_ok()).await.unwrap_or(false);
             Some(SessionEvent::Response { req_id, ok, data: serde_json::Value::Bool(ok) })
         }
+        SessionCommand::CommandDelete { req_id, input, cwd } => {
+            let db = db.clone();
+            let ok = tokio::task::spawn_blocking(move || db.command_delete(&input, &cwd).is_ok()).await.unwrap_or(false);
+            Some(SessionEvent::Response { req_id, ok, data: serde_json::Value::Bool(ok) })
+        }
+        SessionCommand::BlockOutput { req_id, input, cwd } => {
+            let db = db.clone();
+            let (ok, data) = tokio::task::spawn_blocking(move || match db.block_output_latest(&input, &cwd) {
+                Ok(Some(j)) => (true, serde_json::Value::from(j)),
+                Ok(None) => (true, serde_json::Value::Null),
+                Err(e) => { error!("blockOutput: {e}"); (false, serde_json::Value::Null) }
+            }).await.unwrap_or((false, serde_json::Value::Null));
+            Some(SessionEvent::Response { req_id, ok, data })
+        }
         SessionCommand::BlockSearch { req_id, query, limit } => {
             let db = db.clone();
             let (ok, data) = tokio::task::spawn_blocking(move || match db.blocks_search(&query, limit) {

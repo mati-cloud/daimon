@@ -1,6 +1,7 @@
 mod precmd;
 mod preexec;
 mod plugin;
+mod query;
 mod setup;
 mod shell_profiling;
 mod spec;
@@ -12,6 +13,7 @@ fn main() -> anyhow::Result<()> {
         Some("preexec")         => preexec::run(),
         Some("setup")           => setup::run(),
         Some("shell-profiling") => shell_profiling::run(),
+        Some("query")           => query::run(args.next().as_deref()),
         Some("plugin") => {
             match args.next().as_deref() {
                 Some("init") => plugin::run_init(),
@@ -44,11 +46,11 @@ fn main() -> anyhow::Result<()> {
         }
         Some(cmd) => {
             eprintln!("daimon: unknown command '{cmd}'");
-            eprintln!("usage: daimon <precmd|preexec|setup|shell-profiling|plugin|spec>");
+            eprintln!("usage: daimon <precmd|preexec|setup|shell-profiling|query|plugin|spec>");
             std::process::exit(1)
         }
         None => {
-            eprintln!("usage: daimon <precmd|preexec|setup|shell-profiling|plugin|spec>");
+            eprintln!("usage: daimon <precmd|preexec|setup|shell-profiling|query|plugin|spec>");
             std::process::exit(1)
         }
     }

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { SearchIcon, XIcon, ArrowUpIcon, ArrowDownIcon, ChevronRightIcon } from "lucide-react";
+import { SearchIcon, XIcon, ArrowUpIcon, ArrowDownIcon, ChevronRightIcon, Trash2Icon } from "lucide-react";
 import { Keys } from "./Kbd";
 import { usePresence } from "@/lib/daimon/presence";
+import { fmtDateTime } from "@/lib/daimon/datetime";
+import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem } from "@/components/ui/context-menu";
 
 
 type Result = {
@@ -31,8 +33,8 @@ type Props = {
   onQueryChange: (q: string) => void;
   results: Result[];
   loading: boolean;
-  onSelect: (cmd: string, cwd: string) => void;
   onPeek: (run: Result) => void;
+  onDelete: (input: string, cwd: string) => void;
   onClose: () => void;
 };
 
@@ -46,13 +48,6 @@ function timeAgo(ts: number): string {
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
-}
-
-function fullDateTime(ts: number): string {
-  if (!ts) return "unknown";
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: "medium", timeStyle: "long",
-  }).format(new Date(ts));
 }
 
 function shortenPath(p: string): string {
@@ -93,10 +88,9 @@ function groupResults(results: Result[]): GroupedResult[] {
 
 // ── Detail panel ─────────────────────────────────────────────────────────────
 
-function DetailView({ group, query, onRun, onPeek, onBack }: {
+function DetailView({ group, query, onPeek, onBack }: {
   group: GroupedResult;
   query: string;
-  onRun: (cmd: string, cwd: string) => void;
   onPeek: (run: Result) => void;
   onBack: () => void;
 }) {
@@ -118,8 +112,7 @@ function DetailView({ group, query, onRun, onPeek, onBack }: {
       setCursor(c => { const n = Math.max(c - 1, 0); listRef.current?.children[n]?.scrollIntoView({ block: "nearest" }); return n; });
       return;
     }
-    if (e.key === "Enter" && e.shiftKey) { const r = group.runs[cursor]; if (r) onPeek(r); return; }
-    if (e.key === "Enter") { onRun(group.input, group.runs[cursor]?.cwd ?? group.cwd); return; }
+    if (e.key === "Enter") { const r = group.runs[cursor]; if (r) onPeek(r); return; }
   };
 
   return (
@@ -142,14 +135,14 @@ function DetailView({ group, query, onRun, onPeek, onBack }: {
               className={`w-full flex items-start gap-3 px-4 py-3 text-left transition-colors ${
                 i === cursor ? "bg-signal/10" : "hover:bg-accent"
               }`}
-              onClick={() => onRun(group.input, r.cwd)}
+              onClick={() => onPeek(r)}
               onMouseEnter={() => setCursor(i)}
             >
               <span className={`shrink-0 mt-0.5 font-mono text-[12px] w-8 ${r.exit_code !== 0 ? "text-alarm" : "text-signal/60"}`}>
                 {r.exit_code !== 0 ? `✕${r.exit_code}` : "✓0"}
               </span>
               <div className="min-w-0 flex-1">
-                <div className="font-mono text-[13px] text-foreground">{fullDateTime(r.ts)}</div>
+                <div className="font-mono text-[13px] text-foreground">{fmtDateTime(r.ts)}</div>
                 {r.cwd && (
                   <div className="font-mono text-[12px] text-muted-foreground/60">{shortenPath(r.cwd)}</div>
                 )}
@@ -161,12 +154,20 @@ function DetailView({ group, query, onRun, onPeek, onBack }: {
               </div>
               <div className="shrink-0 flex flex-col items-end gap-1.5">
                 <span className="font-mono text-[12px] text-muted-foreground/50">{timeAgo(r.ts)}</span>
-                {r.output_json && (
+                {r.output_json ? (
                   <button
                     className="font-mono text-[10px] text-muted-foreground/30 hover:text-muted-foreground/60"
                     onClick={e => { e.stopPropagation(); onPeek(r); }}
                   >
-                    view block ⇧↵
+                    view block ↵
+                  </button>
+                ) : (
+                  <button
+                    className="font-mono text-[10px] text-muted-foreground/25 hover:text-muted-foreground/50"
+                    onClick={e => { e.stopPropagation(); onPeek(r); }}
+                    title="Fetch the captured output from the database"
+                  >
+                    load block ↵
                   </button>
                 )}
               </div>
@@ -176,7 +177,7 @@ function DetailView({ group, query, onRun, onPeek, onBack }: {
       </ul>
 
       <div className="flex gap-4 border-t border-border px-4 py-2">
-        {([["↑↓", "navigate"], ["↵", "run from here"], ["⇧↵", "view as block"], ["Esc", "back"]] as [string,string][]).map(([k, v]) => (
+        {([["↑↓", "navigate"], ["↵", "view as block"], ["Esc", "back"]] as [string,string][]).map(([k, v]) => (
           <span key={k} className="flex items-center gap-1.5 font-mono text-[12px] text-muted-foreground/50"><Keys combo={k} /> {v}</span>
         ))}
       </div>
@@ -186,7 +187,7 @@ function DetailView({ group, query, onRun, onPeek, onBack }: {
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function GlobalSearch({ open, query, onQueryChange, results, loading, onSelect, onPeek, onClose }: Props) {
+export function GlobalSearch({ open, query, onQueryChange, results, loading, onPeek, onDelete, onClose }: Props) {
   const shown = usePresence(open);   // stays mounted while it animates out
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -231,13 +232,7 @@ export function GlobalSearch({ open, query, onQueryChange, results, loading, onS
     if (e.key === "Enter") {
       const g = sorted[cursor];
       if (!g) return;
-      if (e.shiftKey) {
-        // Shift+Enter: run immediately
-        onSelect(g.input, g.cwd); onClose();
-      } else {
-        // Enter: open detail view
-        setDetail(g);
-      }
+      setDetail(g);
       return;
     }
     if (e.key === "Tab" && !e.metaKey && !e.ctrlKey && !e.altKey) {
@@ -255,7 +250,6 @@ export function GlobalSearch({ open, query, onQueryChange, results, loading, onS
           <DetailView
             group={detail}
             query={query}
-            onRun={(cmd, cwd) => { onSelect(cmd, cwd); onClose(); }}
             onPeek={(run) => { onPeek(run); onClose(); }}
             onBack={() => { setDetail(null); setTimeout(() => inputRef.current?.focus(), 0); }}
           />
@@ -310,29 +304,38 @@ export function GlobalSearch({ open, query, onQueryChange, results, loading, onS
           <ul ref={listRef} className="max-h-[28rem] overflow-y-auto py-1">
             {sorted.map((g, i) => (
               <li key={i}>
-                <button
-                  className={`w-full flex items-start gap-3 px-4 py-2.5 text-left transition-colors ${i === cursor ? "bg-signal/10 text-foreground" : "hover:bg-accent"}`}
-                  onClick={() => { setDetail(g); }}
-                  onMouseEnter={() => setCursor(i)}
-                >
-                  <span className={`shrink-0 mt-0.5 font-mono text-[10px] ${g.exit_code !== 0 ? "text-alarm" : "text-muted-foreground/30"}`}>
-                    {g.exit_code !== 0 ? `✕${g.exit_code}` : "$"}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="font-mono text-[13px] text-foreground truncate">
-                      {highlightMatch(g.input, query)}
-                    </div>
-                    {g.cwd && <div className="font-mono text-[11px] text-muted-foreground/50 truncate">{shortenPath(g.cwd)}</div>}
-                    {g.output && <div className="font-mono text-[11px] text-muted-foreground/40 truncate mt-0.5">{highlightMatch(g.output.slice(0, 120), query)}</div>}
-                  </div>
-                  <div className="shrink-0 flex items-center gap-2">
-                    {g.count > 1 && (
-                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-muted-foreground/15 text-muted-foreground/60">{g.count}×</span>
-                    )}
-                    <span className="font-mono text-[11px] text-muted-foreground/40 whitespace-nowrap">{timeAgo(g.ts)}</span>
-                    <ChevronRightIcon className="size-3 text-muted-foreground/20" />
-                  </div>
-                </button>
+                <ContextMenu>
+                  <ContextMenuTrigger asChild>
+                    <button
+                      className={`w-full flex items-start gap-3 px-4 py-2.5 text-left transition-colors ${i === cursor ? "bg-signal/10 text-foreground" : "hover:bg-accent"}`}
+                      onClick={() => { setDetail(g); }}
+                      onMouseEnter={() => setCursor(i)}
+                    >
+                      <span className={`shrink-0 mt-0.5 font-mono text-[10px] ${g.exit_code !== 0 ? "text-alarm" : "text-muted-foreground/30"}`}>
+                        {g.exit_code !== 0 ? `✕${g.exit_code}` : "$"}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-mono text-[13px] text-foreground truncate">
+                          {highlightMatch(g.input, query)}
+                        </div>
+                        {g.cwd && <div className="font-mono text-[11px] text-muted-foreground/50 truncate">{shortenPath(g.cwd)}</div>}
+                        {g.output && <div className="font-mono text-[11px] text-muted-foreground/40 truncate mt-0.5">{highlightMatch(g.output.slice(0, 120), query)}</div>}
+                      </div>
+                      <div className="shrink-0 flex items-center gap-2">
+                        {g.count > 1 && (
+                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-muted-foreground/15 text-muted-foreground/60">{g.count}×</span>
+                        )}
+                        <span className="font-mono text-[11px] text-muted-foreground/40 whitespace-nowrap">{timeAgo(g.ts)}</span>
+                        <ChevronRightIcon className="size-3 text-muted-foreground/20" />
+                      </div>
+                    </button>
+                  </ContextMenuTrigger>
+                  <ContextMenuContent>
+                    <ContextMenuItem className="text-alarm focus:text-alarm" onSelect={() => onDelete(g.input, g.cwd)}>
+                      <Trash2Icon className="size-3.5" /> Delete everywhere{g.count > 1 ? ` (${g.count}×)` : ""}
+                    </ContextMenuItem>
+                  </ContextMenuContent>
+                </ContextMenu>
               </li>
             ))}
           </ul>
@@ -341,7 +344,7 @@ export function GlobalSearch({ open, query, onQueryChange, results, loading, onS
         ) : null}
 
         <div className="flex flex-wrap gap-3 border-t border-border px-4 py-2">
-          {([["↑↓", "navigate"], ["↵", "details"], ["⇧↵", "run now"], ["Tab", "sort"], ["^H", "history"], ["Esc", "close"]] as [string,string][]).map(([k, v]) => (
+          {([["↑↓", "navigate"], ["↵", "details"], ["Tab", "sort"], ["^H", "history"], ["Esc", "close"], ["right-click", "delete"]] as [string,string][]).map(([k, v]) => (
             <span key={k} className="flex items-center gap-1.5 font-mono text-[12px] text-muted-foreground/50"><Keys combo={k} /> {v}</span>
           ))}
         </div>
