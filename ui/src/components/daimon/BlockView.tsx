@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useContext, createContext, useMemo, useCallback, useSyncExternalStore } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { createPortal } from "react-dom";
-import { LoaderCircleIcon, XCircleIcon, ChevronDownIcon, GitBranchIcon, ChevronRightIcon, PlusIcon, ChevronUpIcon, XIcon, CircleDotIcon, CloudIcon, CloudOffIcon, ArrowUpIcon, ArrowDownIcon, CheckIcon, TagIcon, PinIcon, SearchIcon } from "lucide-react";
+import { LoaderCircleIcon, XCircleIcon, ChevronDownIcon, GitBranchIcon, ChevronRightIcon, PlusIcon, ChevronUpIcon, XIcon, CircleDotIcon, CloudIcon, CloudOffIcon, ArrowUpIcon, ArrowDownIcon, CheckIcon, TagIcon, PinIcon, SearchIcon, HistoryIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Keys } from "./Kbd";
 import { MarkdownDiffView, MarkdownModeToggle } from "./MarkdownDiffView";
@@ -3006,7 +3006,16 @@ function BlockViewImpl({ block, modeActive = false, isPinned = false, isSelected
   }, [isTuiActive]);
 
   return (
-    <article className={`rise group relative pl-9 transition-[background-color,padding,margin,border-radius] duration-150 ${failed ? "rounded-lg bg-alarm/5 py-2 pr-3 -mx-3" : ""} ${isSelected ? "rounded-lg ring-2 ring-signal/50 bg-signal/5 py-1 pr-2 -mx-2" : ""}`}>
+    <article className={`rise group relative pl-9 transition-[background-color,padding,margin,border-radius] duration-150 ${failed ? "rounded-lg bg-alarm/5 py-2 pr-3 -mx-3" : ""} ${isSelected ? "rounded-lg ring-2 ring-signal/50 bg-signal/5 py-1 pr-2 -mx-2" : ""} ${block.fromHistory ? "rounded-lg bg-[oklch(0.65_0.08_280)]/5 py-2 pr-3 -mx-3" : ""}`}>
+      {block.fromHistory && (
+        <div className="flex items-center gap-1.5 mb-2 px-1 py-1 rounded-md bg-[oklch(0.65_0.08_280)]/10 border border-[oklch(0.65_0.08_280)]/20 font-mono text-[11px] text-[oklch(0.65_0.08_280)]">
+          <HistoryIcon className="size-3 shrink-0" />
+          <span>from history</span>
+          {block.ts && (
+            <span className="text-[oklch(0.65_0.08_280)]/60 ml-1">{new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(block.ts))}</span>
+          )}
+        </div>
+      )}
       {/* icon center = top-[7px] + half of size = 11px, matching the timeline line at left-[11px] */}
       <div aria-hidden className="absolute left-[5px] top-[7px]">
         {block.pending

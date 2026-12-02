@@ -10,6 +10,7 @@ type Result = {
   ts: number;
   exit_code: number;
   output: string;
+  output_json?: string;
 };
 
 type GroupedResult = {
@@ -31,6 +32,7 @@ type Props = {
   results: Result[];
   loading: boolean;
   onSelect: (cmd: string, cwd: string) => void;
+  onPeek: (run: Result) => void;
   onClose: () => void;
 };
 
@@ -91,10 +93,11 @@ function groupResults(results: Result[]): GroupedResult[] {
 
 // ── Detail panel ─────────────────────────────────────────────────────────────
 
-function DetailView({ group, query, onRun, onBack }: {
+function DetailView({ group, query, onRun, onPeek, onBack }: {
   group: GroupedResult;
   query: string;
   onRun: (cmd: string, cwd: string) => void;
+  onPeek: (run: Result) => void;
   onBack: () => void;
 }) {
   const [cursor, setCursor] = useState(0);
@@ -115,6 +118,7 @@ function DetailView({ group, query, onRun, onBack }: {
       setCursor(c => { const n = Math.max(c - 1, 0); listRef.current?.children[n]?.scrollIntoView({ block: "nearest" }); return n; });
       return;
     }
+    if (e.key === "Enter" && e.shiftKey) { const r = group.runs[cursor]; if (r) onPeek(r); return; }
     if (e.key === "Enter") { onRun(group.input, group.runs[cursor]?.cwd ?? group.cwd); return; }
   };
 
@@ -155,14 +159,24 @@ function DetailView({ group, query, onRun, onBack }: {
                   </div>
                 )}
               </div>
-              <span className="shrink-0 font-mono text-[12px] text-muted-foreground/50">{timeAgo(r.ts)}</span>
+              <div className="shrink-0 flex flex-col items-end gap-1.5">
+                <span className="font-mono text-[12px] text-muted-foreground/50">{timeAgo(r.ts)}</span>
+                {r.output_json && (
+                  <button
+                    className="font-mono text-[10px] text-muted-foreground/30 hover:text-muted-foreground/60"
+                    onClick={e => { e.stopPropagation(); onPeek(r); }}
+                  >
+                    view block ⇧↵
+                  </button>
+                )}
+              </div>
             </button>
           </li>
         ))}
       </ul>
 
       <div className="flex gap-4 border-t border-border px-4 py-2">
-        {([["↑↓", "navigate"], ["↵", "run from here"], ["Esc", "back"]] as [string,string][]).map(([k, v]) => (
+        {([["↑↓", "navigate"], ["↵", "run from here"], ["⇧↵", "view as block"], ["Esc", "back"]] as [string,string][]).map(([k, v]) => (
           <span key={k} className="flex items-center gap-1.5 font-mono text-[12px] text-muted-foreground/50"><Keys combo={k} /> {v}</span>
         ))}
       </div>
@@ -172,7 +186,7 @@ function DetailView({ group, query, onRun, onBack }: {
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-export function GlobalSearch({ open, query, onQueryChange, results, loading, onSelect, onClose }: Props) {
+export function GlobalSearch({ open, query, onQueryChange, results, loading, onSelect, onPeek, onClose }: Props) {
   const shown = usePresence(open);   // stays mounted while it animates out
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -242,6 +256,7 @@ export function GlobalSearch({ open, query, onQueryChange, results, loading, onS
             group={detail}
             query={query}
             onRun={(cmd, cwd) => { onSelect(cmd, cwd); onClose(); }}
+            onPeek={(run) => { onPeek(run); onClose(); }}
             onBack={() => { setDetail(null); setTimeout(() => inputRef.current?.focus(), 0); }}
           />
         </div>

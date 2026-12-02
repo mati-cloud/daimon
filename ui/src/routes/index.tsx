@@ -486,7 +486,7 @@ export function Daimon() {
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [globalSearchQuery, setGlobalSearchQuery] = useState("");
   const [globalSearchResults, setGlobalSearchResults] = useState<
-    { input: string; cwd: string; ts: number; exit_code: number; output: string }[]
+    { input: string; cwd: string; ts: number; exit_code: number; output: string; output_json?: string }[]
   >([]);
   const [globalSearchLoading, setGlobalSearchLoading] = useState(false);
   const [fontSize, setFontSize] = useState<number>(() => {
@@ -2231,36 +2231,36 @@ export function Daimon() {
             .slice(0, 30)
             .map((r) => {
               let output = "";
+              let summary = "";
               try {
                 const parsed: { kind: string; lines?: string[]; html?: string }[] = JSON.parse(
                   r.output_json,
                 );
                 for (const o of parsed) {
                   if (o.kind === "lines" && o.lines) {
-                    const hit = o.lines.find((l) => l.toLowerCase().includes(q));
-                    if (hit) {
-                      output = hit.slice(0, 120);
-                      break;
+                    if (!summary) {
+                      const first = o.lines.find((l) => l.trim());
+                      if (first) summary = first.slice(0, 120);
                     }
+                    const hit = o.lines.find((l) => l.toLowerCase().includes(q));
+                    if (hit) { output = hit.slice(0, 120); break; }
                   } else if (o.kind === "ansi" && o.html) {
                     const text = o.html.replace(/<[^>]+>/g, "");
-                    if (text.toLowerCase().includes(q)) {
-                      output = text.slice(0, 120);
-                      break;
-                    }
+                    if (!summary && text.trim()) summary = text.slice(0, 120);
+                    if (text.toLowerCase().includes(q)) { output = text.slice(0, 120); break; }
                   }
                 }
               } catch {
                 /* ignore */
               }
-              return { input: r.input, cwd: r.cwd, ts: r.ts, exit_code: r.exit_code, output };
+              return { input: r.input, cwd: r.cwd, ts: r.ts, exit_code: r.exit_code, output: output || summary, output_json: r.output_json };
             });
 
           // Merge history results, dedup against block inputs, filter meta history commands
           const blockInputs = new Set(blockMatches.map((r) => r.input.toLowerCase()));
           const histMatches = histRows
             .filter((h) => !/^history(\s|$)/.test(h.cmd) && !blockInputs.has(h.cmd.toLowerCase()))
-            .map((h) => ({ input: h.cmd, cwd: "", ts: h.ts, exit_code: 0, output: "" }));
+            .map((h) => ({ input: h.cmd, cwd: "", ts: h.ts, exit_code: 0, output: "", output_json: "" }));
 
           // Merge: blocks first (have output), then history-only entries; sort by ts desc
           const merged = [...blockMatches, ...histMatches].sort((a, b) => b.ts - a.ts).slice(0, 50);
@@ -2591,6 +2591,29 @@ export function Daimon() {
                 loading={globalSearchLoading}
                 onSelect={(cmd, cwd) => {
                   submit(`cd ${JSON.stringify(cwd)} && ${cmd}`);
+                }}
+                onPeek={(run) => {
+                  let out: import("@/lib/daimon/shell").Out[] = [];
+                  try { out = JSON.parse(run.output_json ?? "[]"); } catch { /* ignore */ }
+                  const histBlock: import("@/lib/daimon/shell").Block = {
+                    id: `hist-${run.ts}-${Math.random().toString(36).slice(2)}`,
+                    input: run.input,
+                    cwd: run.cwd ? run.cwd.split("/").filter(Boolean) : [],
+                    ctx: "",
+                    at: new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date(run.ts)),
+                    ts: run.ts,
+                    ms: 0,
+                    code: run.exit_code,
+                    out,
+                    fromHistory: true,
+                  };
+                  setSessions(prev => prev.map(s => s.id === activeId ? { ...s, blocks: [...s.blocks, histBlock] } : s));
+                  setTimeout(() => {
+                    const el = document.querySelector(`[data-block-id="${CSS.escape(histBlock.id)}"]`);
+                    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  }, 50);
+                  setGlobalSearchOpen(false);
+                  setGlobalSearchQuery("");
                 }}
                 onClose={() => {
                   setGlobalSearchOpen(false);

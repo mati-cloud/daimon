@@ -23,6 +23,8 @@ export type Block = {
   pending?: boolean;
   /** `user@host` (as typed to ssh) when the command ran in a daimonified SSH session. */
   ssh?: string;
+  /** Set when this block was injected from history (not a live run). UI-only, never persisted. */
+  fromHistory?: boolean;
 };
 
 export type State = { cwd: string[]; ctx: { name: string }; gitBranch?: string };

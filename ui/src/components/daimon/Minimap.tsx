@@ -26,8 +26,9 @@ const ALARM = "var(--alarm)";
 const AMBER = "var(--amber)";
 const SIGNAL = "var(--signal)";
 const IMAGE_BLUE = "oklch(0.7 0.14 230)"; // no blue theme token
+const HISTORY_COLOR = "oklch(0.65 0.08 280)"; // muted violet — distinct from live block colors
 
-type Kind = "pinned" | "failed" | "slow" | "error" | "image" | "link";
+type Kind = "pinned" | "failed" | "slow" | "error" | "image" | "link" | "history";
 
 function hasLink(o: Out): boolean {
   if (o.kind === "lines") return o.lines.some((l) => URL_RE.test(l));
@@ -40,6 +41,7 @@ export function classify(
   b: Block,
   pinned: Set<string>,
 ): { kind: Kind; color: string } | null {
+  if (b.fromHistory) return { kind: "history", color: HISTORY_COLOR };
   if (pinned.has(b.id)) return { kind: "pinned", color: ALARM };
   if (!b.pending && b.code !== 0) return { kind: "failed", color: ALARM };
   if (b.ms > LONG_MS) return { kind: "slow", color: AMBER };
