@@ -47,6 +47,9 @@ hljs.registerLanguage("css", hljsCss);
 hljs.registerLanguage("toml", hljsToml);
 
 export const PresentationModeContext = createContext(false);
+/** Secret redaction for structured renderers: whether to redact, and whether click-to-reveal is
+ *  allowed (auto-redact, not presentation mode). Lets table/pairs/json redact their own fields. */
+export const RedactContext = createContext<{ on: boolean; reveal: boolean }>({ on: false, reveal: false });
 // True while a block is being captured to an image: virtualized output renders ALL rows and drops
 // its scroll cap so the screenshot shows the full block, not just the ~60vh visible window.
 export const CaptureModeContext = createContext(false);
@@ -125,6 +128,26 @@ function redactNode(text: string, reveal = false): React.ReactNode {
   if (parts.length === 0) return text;
   if (last < text.length) parts.push(text.slice(last));
   return parts;
+}
+
+/** A key/value pair's value, redacted when the key is a secret keyword (`TOKEN: …`) or the value
+ *  itself looks secret. Reveal allowed per RedactContext. */
+function RedactPair({ k, v }: { k: string; v: string }) {
+  const { on, reveal } = useContext(RedactContext);
+  if (on && hasSecret(`${k}=${v}`)) {
+    return reveal
+      ? <RedactedMark secret={v} reveal />
+      : <RedactedMark />;
+  }
+  return on && hasSecret(v) ? <>{redactNode(v, reveal)}</> : <>{v}</>;
+}
+
+/** Render a structured field's text, redacting secrets per the RedactContext (with click-to-reveal
+ *  when allowed). Returns the raw text when redaction is off or the text holds no secret. */
+function RedactField({ text }: { text: string }) {
+  const { on, reveal } = useContext(RedactContext);
+  if (!on || !hasSecret(text)) return <>{text}</>;
+  return <>{redactNode(text, reveal)}</>;
 }
 
 // Central, content-based redaction: scrub secret-looking substrings from a parsed Out REGARDLESS
@@ -1591,23 +1614,30 @@ function CopyBtn({ text, className = "" }: { text: string; className?: string })
 
 function PrettyView({ format, text }: { format: "json" | "yaml"; text: string }) {
   const [raw, setRaw] = useState(false);
+  const { on: redactOn, reveal } = useContext(RedactContext);
+  // Copy and raw-view must not leak: hand them redacted text when redaction is on.
+  const safeText = redactOn ? redact(text) : text;
   if (raw) {
     return (
       <div className="relative">
         <div className="absolute right-1 top-1 flex gap-1 z-10">
-          <CopyBtn text={text} />
+          <CopyBtn text={safeText} />
           <button
             onClick={() => setRaw(false)}
             className="rounded border border-line/40 bg-card px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:text-foreground transition-colors"
           >pretty</button>
         </div>
-        <pre className="whitespace-pre-wrap font-mono text-[13px] leading-6 text-foreground">{text}</pre>
+        <pre className="whitespace-pre-wrap font-mono text-[13px] leading-6 text-foreground">{redactOn ? redactNode(text, reveal) : text}</pre>
       </div>
     );
   }
   const lines = text.split("\n");
+  // A line with a secret is rendered redacted (with reveal) instead of syntax-highlighted.
+  const redactLine = (line: string, i: number) =>
+    redactOn && hasSecret(line) ? <div key={i}>{redactNode(line, reveal)}</div> : null;
   const highlighted = format === "json"
     ? lines.map((line, i) => {
+        const red = redactLine(line, i); if (red) return red;
         // JSON: dimmed keys, neutral string values; colour only for numbers and true/false/null.
         const parts: React.ReactNode[] = [];
         let rest = line;
@@ -1643,6 +1673,7 @@ function PrettyView({ format, text }: { format: "json" | "yaml"; text: string })
         return <div key={i}>{parts}</div>;
       })
     : lines.map((line, i) => {
+        const red = redactLine(line, i); if (red) return red;
         // YAML: same palette as JSON — dimmed keys, neutral values, colour only for numbers and literals.
         if (/^---\s*$/.test(line)) return <div key={i} className="text-muted-foreground/40">{line}</div>;
         if (/^\s*#/.test(line)) return <div key={i} className="text-muted-foreground/50">{line}</div>;
@@ -1666,7 +1697,7 @@ function PrettyView({ format, text }: { format: "json" | "yaml"; text: string })
   return (
     <div className="relative">
       <div className="absolute right-1 top-1 flex gap-1 z-10">
-        <CopyBtn text={text} />
+        <CopyBtn text={safeText} />
         <button
           onClick={() => setRaw(true)}
           className="rounded border border-line/40 bg-card px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:text-foreground transition-colors"
@@ -2667,10 +2698,11 @@ function OutView({ out: rawOut, input = "", ctx = "", cwd, isLast = false, onSea
     return applySpec(input, text) ?? rawOut;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rawOut, input, specVer]);
-  // Content-based redaction at the render boundary. Structured kinds (table/pairs/json/…) are
-  // scrubbed to a placeholder here (no reveal); lines/ansi keep their raw text and are redacted
-  // in their sub-renderers, which support click-to-reveal under auto-redact.
-  const out = redactOn && specced.kind !== "lines" && specced.kind !== "ansi" ? redactOut(specced) : specced;
+  // Content-based redaction at the render boundary. lines/ansi/pretty/pairs keep their raw text
+  // and redact inside their renderers (with click-to-reveal under auto-redact). The rest
+  // (table/logfmt/gitdiff/lslong/gitlog) are scrubbed to a placeholder here — no reveal.
+  const revealKind = specced.kind === "lines" || specced.kind === "ansi" || specced.kind === "pretty" || specced.kind === "pairs";
+  const out = redactOn && !revealKind ? redactOut(specced) : specced;
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
   const kubeDescribeInfo = parseKubeCmd(input);
 
@@ -2756,7 +2788,7 @@ function OutView({ out: rawOut, input = "", ctx = "", cwd, isLast = false, onSea
         {out.pairs.map(([k, v]) => (
           <React.Fragment key={k}>
             <dt className="text-muted-foreground/60">{k}</dt>
-            <dd className="text-foreground">{v === "[redacted by daimon]" ? <RedactedMark /> : v}</dd>
+            <dd className="text-foreground"><RedactPair k={k} v={v} /></dd>
           </React.Fragment>
         ))}
       </dl>
@@ -3300,9 +3332,11 @@ function BlockViewImpl({ block, modeActive = false, isPinned = false, isSelected
           <div
             className="space-y-3"
           >
+            <RedactContext.Provider value={{ on: pm || autoRedactInput, reveal: autoRedactInput && !pm }}>
             {block.out.map((o, i) => (
               <OutView key={i} out={o} input={block.input} ctx={block.ctx || currentCtx} cwd={"/" + block.cwd.join("/")} isLast={!!isLast && i === block.out.length - 1} onSearch={onSearch ?? null} {...(onPathClick ? { onPathClick } : {})} />
             ))}
+            </RedactContext.Provider>
           </div>
         </div>
       )}

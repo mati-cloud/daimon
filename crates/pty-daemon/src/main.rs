@@ -8,6 +8,7 @@ mod launcher_env;
 mod link_preview;
 mod plugins;
 mod precmd_git;
+mod redact;
 mod session;
 mod shell_env;
 mod specs;

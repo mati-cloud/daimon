@@ -210,15 +210,30 @@ pub async fn dispatch(cmd: SessionCommand, mgr: Arc<Mutex<SessionManager>>, db: 
         SessionCommand::BlockSave { req_id, block } => {
             let db = db.clone();
             let ok = tokio::task::spawn_blocking(move || {
+                // Scrub secrets before they hit disk, unless the user turned history redaction off
+                // (pref "redact_history" == "0"). Default on — a copied DB can't then leak a token.
+                let redact = db.pref_get("redact_history").ok().flatten().as_deref() != Some("0");
+                let input = block["input"].as_str().unwrap_or("").to_string();
+                let output_json = block["output_json"].as_str().unwrap_or("[]").to_string();
+                let (input, output_json) = if redact {
+                    // Output is redacted as parsed JSON (string leaves only) so a greedy match
+                    // can't corrupt the JSON; input is a plain command line.
+                    let out = serde_json::from_str::<serde_json::Value>(&output_json)
+                        .map(|mut v| { crate::redact::redact_json(&mut v); v.to_string() })
+                        .unwrap_or_else(|_| output_json.clone());
+                    (crate::redact::redact(&input), out)
+                } else {
+                    (input, output_json)
+                };
                 let b = crate::store::BlockRow {
                     id: block["id"].as_str().unwrap_or("").to_string(),
                     session_id: block["session_id"].as_str().unwrap_or("").to_string(),
-                    input: block["input"].as_str().unwrap_or("").to_string(),
+                    input,
                     cwd: block["cwd"].as_str().unwrap_or("").to_string(),
                     ctx: block["ctx"].as_str().unwrap_or("").to_string(),
                     ts: block["ts"].as_i64().unwrap_or(0),
                     exit_code: block["exit_code"].as_i64().unwrap_or(0) as i32,
-                    output_json: block["output_json"].as_str().unwrap_or("[]").to_string(),
+                    output_json,
                     ssh: block["ssh"].as_str().unwrap_or("").to_string(),
                 };
                 db.block_save(&b).is_ok()
