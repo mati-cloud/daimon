@@ -120,6 +120,10 @@ pub enum SessionCommand {
     Complete { req_id: String, buffer: String, cwd: String, #[serde(default)] tab_id: Option<String> },
     /// Spec-backed typo correction for a failed command (e.g. `git stauts` → `git status`).
     Correct { req_id: String, buffer: String },
+    /// Remember that a failed command was resolved by running `fix`.
+    FixRecord { req_id: String, failed: String, fix: String },
+    /// The fix most often applied before to this exact failed command, or null.
+    FixLookup { req_id: String, failed: String },
     /// Get files changed in a commit + commit body.
     CommitDetail { req_id: String, hash: String, cwd: String },
     /// Get unified diff for a single file in a commit.

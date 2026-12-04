@@ -343,6 +343,12 @@ export const shell = {
   /** Spec-backed typo correction for a failed command, or null when nothing's close. */
   correct:             (buffer: string) =>
     request<string | null>({ type: "correct", buffer }),
+  /** Remember that a failed command was resolved by running `fix`. */
+  fixRecord:           (failed: string, fix: string) =>
+    request<boolean>({ type: "fixRecord", failed, fix }),
+  /** The fix most often applied before to this exact failed command, or null. */
+  fixLookup:           (failed: string) =>
+    request<string | null>({ type: "fixLookup", failed }),
   getCompletions:      () => Promise.resolve([] as { value: string; description?: string }[]),
   getFlagType:         () => Promise.resolve("unknown" as const),
   getBuiltinPathKind:  () => Promise.resolve(null as "file" | "dir" | "path" | null),

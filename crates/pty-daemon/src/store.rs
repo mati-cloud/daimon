@@ -83,6 +83,16 @@ impl Store {
                 value TEXT NOT NULL
             );
 
+            -- Remembered fixes: a failed command the user resolved by running `fix`, kept so the
+            -- same failure can suggest what worked before (learn-from-history).
+            CREATE TABLE IF NOT EXISTS fixes (
+                failed TEXT NOT NULL,
+                fix    TEXT NOT NULL,
+                count  INTEGER NOT NULL DEFAULT 1,
+                ts     INTEGER NOT NULL,
+                PRIMARY KEY (failed, fix)
+            );
+
             CREATE VIRTUAL TABLE IF NOT EXISTS blocks_fts USING fts5(
                 id UNINDEXED,
                 input,
@@ -147,6 +157,28 @@ impl Store {
             params![cmd, ts],
         )?;
         Ok(conn.last_insert_rowid())
+    }
+
+    /// Remember that a failed command was resolved by running `fix` (bumps the count if seen
+    /// before). Both are the exact command strings.
+    pub fn fix_record(&self, failed: &str, fix: &str) -> Result<()> {
+        let conn = self.0.lock().unwrap();
+        conn.execute(
+            "INSERT INTO fixes(failed, fix, count, ts) VALUES(?1,?2,1,?3)
+             ON CONFLICT(failed, fix) DO UPDATE SET count = count + 1, ts = excluded.ts",
+            params![failed, fix, now_ms()],
+        )?;
+        Ok(())
+    }
+
+    /// The fix most often applied to this exact failed command before, or None.
+    pub fn fix_lookup(&self, failed: &str) -> Result<Option<String>> {
+        let conn = self.0.lock().unwrap();
+        Ok(conn.query_row(
+            "SELECT fix FROM fixes WHERE failed=?1 ORDER BY count DESC, ts DESC LIMIT 1",
+            params![failed],
+            |r| r.get(0),
+        ).optional()?)
     }
 
     pub fn history_list(&self, limit: usize) -> Result<Vec<HistoryEntry>> {
@@ -384,7 +416,7 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
-    use rusqlite::{params, Connection};
+    use rusqlite::{params, Connection, OptionalExtension};
 
     // Mirrors command_delete's two DELETEs against an in-memory DB (Store::open is path-bound).
     fn delete(conn: &Connection, input: &str, cwd: &str) -> usize {
@@ -427,9 +459,32 @@ mod tests {
         assert_eq!(latest(&c, "nope", ""), None);                   // history-only: no block
     }
 
+    // Mirrors fix_record/fix_lookup against an in-memory DB (Store::open is path-bound).
     #[test]
-    fn delete_cwd_scoped_keeps_other_cwds() {
-        let c = seed();
+    fn fixes_record_and_lookup_most_used() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE fixes(failed TEXT, fix TEXT, count INT DEFAULT 1, ts INT, PRIMARY KEY(failed,fix));",
+        ).unwrap();
+        let record = |failed: &str, fix: &str| c.execute(
+            "INSERT INTO fixes(failed,fix,count,ts) VALUES(?1,?2,1,0)
+             ON CONFLICT(failed,fix) DO UPDATE SET count=count+1",
+            params![failed, fix],
+        ).unwrap();
+        let lookup = |failed: &str| c.query_row(
+            "SELECT fix FROM fixes WHERE failed=?1 ORDER BY count DESC, ts DESC LIMIT 1",
+            params![failed], |r| r.get::<_, String>(0),
+        ).optional().unwrap();
+
+        assert_eq!(lookup("git stauts"), None);
+        record("git stauts", "git status");
+        record("git stauts", "git stash");
+        record("git stauts", "git status"); // status used twice → wins
+        assert_eq!(lookup("git stauts").as_deref(), Some("git status"));
+    }
+
+    #[test]
+    fn delete_cwd_scoped_keeps_other_cwds() {        let c = seed();
         let n = delete(&c, "ls", "/a"); // history row + 1 block in /a
         assert_eq!(n, 2);
         let blocks: i64 = c.query_row("SELECT COUNT(*) FROM blocks WHERE input='ls'", [], |r| r.get(0)).unwrap();

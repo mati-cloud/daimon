@@ -157,6 +157,20 @@ pub async fn dispatch(cmd: SessionCommand, mgr: Arc<Mutex<SessionManager>>, db: 
             }).await.unwrap_or(serde_json::Value::Null);
             Some(SessionEvent::Response { req_id, ok: true, data })
         }
+        SessionCommand::FixRecord { req_id, failed, fix } => {
+            let db = db.clone();
+            let data = tokio::task::spawn_blocking(move || {
+                serde_json::Value::Bool(db.fix_record(&failed, &fix).is_ok())
+            }).await.unwrap_or(serde_json::Value::Bool(false));
+            Some(SessionEvent::Response { req_id, ok: true, data })
+        }
+        SessionCommand::FixLookup { req_id, failed } => {
+            let db = db.clone();
+            let data = tokio::task::spawn_blocking(move || {
+                db.fix_lookup(&failed).ok().flatten().map(serde_json::Value::String).unwrap_or(serde_json::Value::Null)
+            }).await.unwrap_or(serde_json::Value::Null);
+            Some(SessionEvent::Response { req_id, ok: true, data })
+        }
         SessionCommand::CommitDetail { req_id, hash, cwd } => {
             let data = tokio::task::spawn_blocking(move || crate::commands::git_commit_detail(&hash, &cwd)).await.unwrap_or_default();
             Some(SessionEvent::Response { req_id, ok: true, data })

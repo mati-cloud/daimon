@@ -2785,26 +2785,37 @@ function outputText(out: Out[], limit = Infinity): string {
   ).join("\n");
 }
 
-/** Suggested next commands under a failed block (command not found → install, typo → fix, …).
-    Rule-based from the block's command + exit code + output; click to run. Nothing when no rule hits. */
+/** Suggested next commands under a failed block: a fix remembered from history (what resolved
+    this exact command before), then spec-backed typo correction, then rule-based hints (command
+    not found → install, …). Click runs it — and records it as the fix for this failed command. */
 function FixBar({ block, onRerun }: { block: Block; onRerun: (cmd: string) => void }) {
   const ruleFixes = useMemo(
     () => suggestFixes(block.input, block.code, outputText(block.out, 8192)),
     [block.input, block.code, block.out],
   );
-  // Spec-backed typo correction comes from the daemon (shell.correct), not guessed in JS.
+  // Spec-backed correction + a remembered fix both come from the daemon, not guessed in JS.
   const [corrected, setCorrected] = useState<string | null>(null);
+  const [learned, setLearned] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    setCorrected(null);
-    if (block.code !== 0 && block.input.trim()) {
-      shell.correct(block.input).then((c) => { if (live && c && c !== block.input.trim()) setCorrected(c); });
+    setCorrected(null); setLearned(null);
+    const input = block.input.trim();
+    if (block.code !== 0 && input) {
+      shell.correct(block.input).then((c) => { if (live && c && c !== input) setCorrected(c); });
+      shell.fixLookup(input).then((f) => { if (live && f && f !== input) setLearned(f); });
     }
     return () => { live = false; };
   }, [block.input, block.code]);
-  const fixes = corrected
-    ? [{ label: corrected, command: corrected }, ...ruleFixes.filter((f) => f.command !== corrected)].slice(0, 3)
-    : ruleFixes;
+  // ponytail: records on click (proxy for "this fixed it"), not on the retry's success. Good
+  // fixes win by click-count over time; upgrade to success-gated recording if noise shows up.
+  const run = (cmd: string) => { void shell.fixRecord(block.input.trim(), cmd); onRerun(cmd); };
+  // learned first (it worked before), then correction, then rules; de-duped, capped at 3.
+  const seen = new Set<string>();
+  const fixes = [
+    ...(learned ? [{ label: learned, command: learned, hint: "worked before" }] : []),
+    ...(corrected ? [{ label: corrected, command: corrected, hint: undefined }] : []),
+    ...ruleFixes.map((f) => ({ ...f, hint: undefined as string | undefined })),
+  ].filter((f) => !seen.has(f.command) && seen.add(f.command)).slice(0, 3);
   if (fixes.length === 0) return null;
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -2812,8 +2823,8 @@ function FixBar({ block, onRerun }: { block: Block; onRerun: (cmd: string) => vo
       {fixes.map((f) => (
         <button
           key={f.command}
-          onClick={() => onRerun(f.command)}
-          title={f.command}
+          onClick={() => run(f.command)}
+          title={f.hint ? `${f.command} · ${f.hint}` : f.command}
           className="rounded-md border border-signal/30 bg-signal/5 px-2 py-0.5 font-mono text-[11px] text-signal hover:bg-signal/15 transition-colors cursor-pointer"
         >{f.label}</button>
       ))}

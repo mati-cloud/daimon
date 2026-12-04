@@ -36,6 +36,11 @@ impl Registry {
     pub fn get(&self, cmd: &str) -> Option<&Spec> {
         self.specs.get(cmd)
     }
+
+    /// All registered command names (built-ins + user specs), for binary-typo correction.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.specs.keys().map(String::as_str)
+    }
 }
 
 pub fn global() -> &'static Registry {
