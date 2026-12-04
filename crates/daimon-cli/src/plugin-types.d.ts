@@ -56,6 +56,16 @@ declare module "daimon" {
   /** Calls `fn` after a command completes (prompt follows a commandStart) in the focused
    *  shell. Unlike onShellContext, does not fire on registration or tab-switch. Returns an unsubscribe. */
   export function onCommandComplete(fn: (ctx: ShellContext) => void): () => void;
+  /** Calls `fn` when a command starts (preexec) in the focused shell, with the command text.
+   *  Returns an unsubscribe. */
+  export function onCommandStart(fn: (command: string) => void): () => void;
+  /** A snapshot of what a silently-running command is doing (no PTY output). */
+  export type ProbeProcess = { pid: number; ppid: number; name: string; cpuPct: number };
+  export type ProbeConn = { process: string; local: string; remote: string; state: string };
+  export type ActivityProbe = { tabId: string; quietMs: number; processes: ProbeProcess[]; netConnections: ProbeConn[] };
+  /** Calls `fn` every ~10s while a command runs quietly (after ~5s of no output), for any tab
+   *  (each probe is tagged with its `tabId`). Stops when the prompt returns. Returns an unsubscribe. */
+  export function onActivityProbe(fn: (probe: ActivityProbe) => void): () => void;
   /** Have the shell report these env vars in `ShellContext.env` (from the next prompt on).
    *  Only the names asked for leave the shell. */
   export function watchEnv(names: string | string[]): void;
@@ -71,6 +81,11 @@ declare module "daimon" {
   export function prefSet(key: string, value: string): Promise<boolean>;
   /** Register a settings panel under Settings → Plugins. `render` is a React component (no props). */
   export function registerSettingsPanel(id: string, label: string, render: ComponentType): void;
+  /** Register a full-window background, drawn behind everything. `render` is a React component
+   *  (no props) — mount a <canvas> and draw (WebGL/WebGPU/2D) there. It sits under the glass
+   *  <main>, so the user's "Background opacity"/"blur" still apply over it: read `--bg-alpha`
+   *  and `--glass-blur` off document.documentElement to match. Registering an id again replaces it. */
+  export function registerBackground(id: string, render: ComponentType): void;
   /** Open an http(s) URL in the system browser. */
   export function openUrl(url: string): void;
   /** daimon's keyboard-hint chips: <Keys combo="⌘⇧T" size="xs" />. */

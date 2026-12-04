@@ -221,6 +221,12 @@
   html.native-transparent {
     background: transparent;
   }
+  /* A plugin registered a full-window background (BackgroundSlot): drop the solid fill so
+     its canvas (z-index:-2) shows through, still tinted by body::after's opacity veil.
+     Removed as soon as no plugin background is left, so the window can't render blank. */
+  html.has-plugin-bg {
+    background: transparent;
+  }
   body {
     min-height: 100vh;
     color: var(--color-foreground);

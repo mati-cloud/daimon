@@ -76,13 +76,19 @@ export type RegisteredStatusItem = { id: string; use: UseStatusItem; serial: num
 type Shortcut = { id: string; combo: string; handler: (e: KeyboardEvent) => void };
 type WatchedEnv = { id: string };
 export type SettingsPanel = { id: string; label: string; render: ComponentType };
+/** A full-window background layer, drawn behind everything. `render` is a React component
+ *  with no props — mount a <canvas> and draw (WebGL/WebGPU/2D) there. It sits under the
+ *  glass <main>, so the user's "Background opacity"/"blur" still apply over it: read
+ *  `--bg-alpha` / `--glass-blur` off document.documentElement to match. */
+export type Background = { id: string; render: ComponentType };
 
 const headerButtons = createRegistry<HeaderButton>();
 const statusItems = createRegistry<RegisteredStatusItem>();
 const shortcuts = createRegistry<Shortcut>();
 const watchedEnv = createRegistry<WatchedEnv>();
 const settingsPanels = createRegistry<SettingsPanel>();
-const registries = [headerButtons, statusItems, shortcuts, watchedEnv, settingsPanels];
+const backgrounds = createRegistry<Background>();
+const registries = [headerButtons, statusItems, shortcuts, watchedEnv, settingsPanels, backgrounds];
 let statusSerial = 0;
 
 /** Put a button/badge into the header's right-side slot. Registering an id again replaces it.
@@ -109,6 +115,14 @@ export function registerSettingsPanel(id: string, label: string, render: Compone
 }
 
 export const useSettingsPanels = (): readonly SettingsPanel[] => settingsPanels.use();
+
+/** Register a full-window background layer (drawn behind the glass, honoring the user's
+ *  opacity/blur). Registering an id again replaces it. */
+export function registerBackground(id: string, render: ComponentType) {
+  backgrounds.add({ id, render });
+}
+
+export const useBackgrounds = (): readonly Background[] => backgrounds.use();
 
 // ── Keyboard shortcuts ───────────────────────────────────────────────────────────────────
 
@@ -260,6 +274,7 @@ export const pluginApi = {
   registerStatusItem,
   registerShortcut,
   registerSettingsPanel,
+  registerBackground,
   useShellContext,
   onShellContext,
   onCommandStart,

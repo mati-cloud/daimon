@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { RouterProvider } from "@tanstack/react-router";
 import { getRouter } from "./router";
 import "./styles.css";
+import { BackgroundSlot } from "./components/daimon/HeaderExtension";
 import { applyGlass, loadGlass } from "./lib/daimon/appearance";
 import { installMagnify } from "./lib/daimon/magnify";
 import { loadPlugins } from "./lib/daimon/plugins";
@@ -87,6 +88,7 @@ const router = getRouter();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <RouterProvider router={router} />
+    <BackgroundSlot />
   </StrictMode>
 );
 

@@ -1,6 +1,7 @@
 import React from "react";
+import { createPortal } from "react-dom";
 import { ServerIcon } from "lucide-react";
-import { useHeaderButtons, useStatusItems, useShellContext, reportPluginError, type UseStatusItem } from "@/lib/daimon/plugins";
+import { useHeaderButtons, useStatusItems, useBackgrounds, useShellContext, reportPluginError, type UseStatusItem } from "@/lib/daimon/plugins";
 
 /** Built in (not a plugin, so it can't be missing or unapproved): where commands run when
  *  the focused tab is in an SSH session. Gone as soon as the local prompt is back. */
@@ -90,5 +91,28 @@ export function PowerlineSegment({ icon, value, sub, children, ...rest }: { icon
       {sub != null && sub !== "" && <span className="text-muted-foreground/40">· {sub}</span>}
       {children}
     </span>
+  );
+}
+
+/** Plugin-registered full-window backgrounds, portaled behind the window base (z-index:-2,
+ *  under body::after's opacity veil so the user's "Background opacity" still tints it, and
+ *  under <main> so its blur still applies). While any is active, `html.has-plugin-bg` drops
+ *  html's solid fill so the canvas shows; the solid fill returns when none are left, so a
+ *  window can never render blank. Mount this once at the app root. */
+export function BackgroundSlot() {
+  const backgrounds = useBackgrounds();
+  const active = backgrounds.length > 0;
+  React.useEffect(() => {
+    document.documentElement.classList.toggle("has-plugin-bg", active);
+    return () => document.documentElement.classList.remove("has-plugin-bg");
+  }, [active]);
+  if (!active) return null;
+  return createPortal(
+    <div style={{ position: "fixed", inset: 0, zIndex: -2, pointerEvents: "none" }}>
+      {backgrounds.map(({ id, render: R }) => (
+        <PluginBoundary key={id} id={id}><R /></PluginBoundary>
+      ))}
+    </div>,
+    document.body,
   );
 }
