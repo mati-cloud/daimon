@@ -43,6 +43,7 @@ const LINUX_BLUR_WHY =
   "Blur behind the window is done by the desktop's compositor. On Linux they offer at most on/off with one global strength for all windows (KDE Plasma), or nothing (GNOME) — no per-app blur radius as on Windows and macOS.";
 
 import { setLinkPreviewsEnabled, useLinkPreviewsEnabled } from "@/lib/daimon/linkPreview";
+import { setAutoRedact, useAutoRedact } from "@/lib/daimon/redactMode";
 import { usePresence } from "@/lib/daimon/presence";
 import { shell } from "@/lib/daimon/rpc";
 
@@ -430,6 +431,7 @@ export function SettingsModal({
   const [notifEnabled, setNotifEnabled] = useState(false);
   const [notifThreshold, setNotifThreshold] = useState(10);
   const linkPreviews = useLinkPreviewsEnabled();
+  const autoRedact = useAutoRedact();
   const [glass, setGlassState] = useState<Glass>(loadGlass);
   const setGlass = (patch: Partial<Glass>) =>
     setGlassState((g) => {
@@ -733,6 +735,11 @@ export function SettingsModal({
       category: "terminal",
       label: "Link previews",
       node: <Toggle value={linkPreviews} onChange={setLinkPreviewsEnabled} />,
+    },
+    {
+      category: "terminal",
+      label: "Hide secrets in output",
+      node: <Toggle value={autoRedact} onChange={setAutoRedact} />,
     },
     // Notifications
     {

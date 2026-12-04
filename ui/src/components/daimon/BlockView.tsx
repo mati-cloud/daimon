@@ -8,6 +8,7 @@ import { MarkdownDiffView, MarkdownModeToggle } from "./MarkdownDiffView";
 import { isMarkdownPath, useMarkdownRendered, toggleMarkdownRendered } from "@/lib/daimon/markdownMode";
 import { Skeleton } from "@/components/ui/skeleton";
 import { suggestFixes } from "@/lib/daimon/fixups";
+import { useAutoRedact } from "@/lib/daimon/redactMode";
 import { fetchLinkPreview, previewUrls, useLinkPreviewsEnabled, useRemoteImage, type LinkPreview } from "@/lib/daimon/linkPreview";
 import { displayPath } from "@/lib/daimon/world";
 import { fmtDateTime } from "@/lib/daimon/datetime";
@@ -72,6 +73,11 @@ function redact(text: string): string {
   );
 }
 
+/** Does `text` contain a secret? Fresh regex each call — SECRET_RE is global/stateful. */
+function hasSecret(text: string): boolean {
+  return new RegExp(SECRET_RE.source, "i").test(text);
+}
+
 // Strip ansi-to-html markup to plain text and decode the entities the converter introduced, so
 // secret patterns that were split across <span> tags become matchable again.
 function stripHtml(html: string): string {
@@ -80,12 +86,26 @@ function stripHtml(html: string): string {
     .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
 }
 
-/** The placeholder for a hidden secret, styled like the active presentation-mode (eye-off) button. */
-function RedactedMark() {
-  return <mark className="rounded-[3px] bg-amber-400/10 px-0.5 italic text-amber-400">[redacted by daimon]</mark>;
+/** The placeholder for a hidden secret, styled like the active presentation-mode (eye-off) button.
+ *  When `reveal` is allowed (auto-redact, NOT presentation mode), clicking shows the real value. */
+function RedactedMark({ secret, reveal }: { secret?: string; reveal?: boolean }) {
+  const [shown, setShown] = useState(false);
+  if (reveal && secret && shown) {
+    return (
+      <mark className="rounded-[3px] bg-amber-400/10 px-0.5 text-foreground cursor-pointer" title="click to hide"
+        onClick={(e) => { e.stopPropagation(); setShown(false); }}>{secret}</mark>
+    );
+  }
+  return (
+    <mark
+      className={`rounded-[3px] bg-amber-400/10 px-0.5 italic text-amber-400 ${reveal && secret ? "cursor-pointer" : ""}`}
+      title={reveal && secret ? "click to reveal" : undefined}
+      onClick={reveal && secret ? (e) => { e.stopPropagation(); setShown(true); } : undefined}
+    >[redacted by daimon]</mark>
+  );
 }
 
-function redactNode(text: string): React.ReactNode {
+function redactNode(text: string, reveal = false): React.ReactNode {
   const parts: React.ReactNode[] = [];
   let last = 0;
   let match: RegExpExecArray | null;
@@ -95,8 +115,10 @@ function redactNode(text: string): React.ReactNode {
     const prefix = match[1] ?? match[2] ?? "";
     if (match.index > last) parts.push(text.slice(last, match.index));
     if (prefix) parts.push(prefix);
+    // The secret itself is what follows the (optional) `NAME=` prefix within the match.
+    const secret = match[0].slice(prefix.length);
     parts.push(
-      <RedactedMark key={key++} />
+      <RedactedMark key={key++} secret={secret} reveal={reveal} />
     );
     last = match.index + match[0].length;
   }
@@ -2404,11 +2426,12 @@ function Lightbox({ src, onClose }: { src: string; onClose: () => void }) {
   );
 }
 
-function VirtualLines({ visibleLines, toneClass, search, pm, currentMatch, matchOffsets, onSearch, onPathClick }: {
+function VirtualLines({ visibleLines, toneClass, search, redact: redactOn, reveal, currentMatch, matchOffsets, onSearch, onPathClick }: {
   visibleLines: string[];
   toneClass: string;
   search: string;
-  pm: boolean;
+  redact: boolean;
+  reveal: boolean;
   currentMatch?: number | undefined;
   matchOffsets?: number[] | undefined;
   onSearch?: ((q: string) => void) | null;
@@ -2430,13 +2453,13 @@ function VirtualLines({ visibleLines, toneClass, search, pm, currentMatch, match
     if (el && followRef.current) el.scrollTop = el.scrollHeight;
   }, [visibleLines.length]);
 
-  // Capture mode: all lines, no virtualization, no scroll cap. Redaction (pm) is preserved so the
-  // screenshot can never show a secret.
+  // Capture mode: all lines, no virtualization, no scroll cap. Redaction is forced with NO reveal
+  // so the screenshot can never show a secret.
   if (capturing) {
     return (
       <div className={`font-mono text-[13px] leading-6 whitespace-pre-wrap ${toneClass}`}>
         {visibleLines.map((line, i) => (
-          <div key={i}>{pm ? redactNode(line) : (linkifyAll(line, onPathClick) || " ")}</div>
+          <div key={i}>{redactOn ? redactNode(line, false) : (linkifyAll(line, onPathClick) || " ")}</div>
         ))}
       </div>
     );
@@ -2462,8 +2485,8 @@ function VirtualLines({ visibleLines, toneClass, search, pm, currentMatch, match
             <SelectableLine key={vrow.index} onSearch={onSearch ?? null}>
               <div ref={rowVirtualizer.measureElement} data-index={vrow.index} style={{ position: "absolute", top: vrow.start, width: "100%" }} className="break-words">
                 {search
-                  ? highlightWithCurrent(pm ? line.replace(SECRET_RE, "[redacted by daimon]") : line, search, matchOffsets?.[vrow.index] ?? 0, currentMatch ?? -1)
-                  : (pm ? redactNode(line) : (linkifyAll(line, onPathClick) || " "))}
+                  ? highlightWithCurrent(redactOn ? line.replace(SECRET_RE, "[redacted by daimon]") : line, search, matchOffsets?.[vrow.index] ?? 0, currentMatch ?? -1)
+                  : (redactOn ? redactNode(line, reveal) : (linkifyAll(line, onPathClick) || " "))}
               </div>
             </SelectableLine>
           );
@@ -2473,13 +2496,15 @@ function VirtualLines({ visibleLines, toneClass, search, pm, currentMatch, match
   );
 }
 
-function SearchableOutput({ html, htmlLines, lines, tone, pm, onSearch, onPathClick }: {
+function SearchableOutput({ html, htmlLines, lines, tone, redact: redactOn, reveal, onSearch, onPathClick }: {
   html?: string;
   /** `html` split per line, when the parser has it (see Out "ansi"). */
   htmlLines?: string[] | undefined;
   lines?: string[];
   tone?: string;
-  pm: boolean;
+  /** Redact secrets in these lines. `reveal`: allow per-secret click-to-reveal (auto-redact, not presentation mode). */
+  redact: boolean;
+  reveal: boolean;
   onSearch?: ((q: string) => void) | null;
   onPathClick?: (path: string) => void;
 }) {
@@ -2520,19 +2545,19 @@ function SearchableOutput({ html, htmlLines, lines, tone, pm, onSearch, onPathCl
     let total = 0;
     const offsets = lines.map((l) => {
       const off = total;
-      total += countMatches(pm ? l.replace(SECRET_RE, "[redacted by daimon]") : l, search);
+      total += countMatches(redactOn ? l.replace(SECRET_RE, "[redacted by daimon]") : l, search);
       return off;
     });
     return { totalMatches: total, matchOffsets: offsets };
-  }, [lines, search, pm]);
+  }, [lines, search, redactOn]);
 
   // For html mode, count matches in raw text
   const htmlMatchCount = useMemo(() => {
     if (!html || !search) return 0;
     const raw = html.replace(/<[^>]+>/g, "");
-    return countMatches(pm ? redact(raw) : raw, search);
+    return countMatches(redactOn ? redact(raw) : raw, search);
   // Only depend on the (possibly huge, every-frame) html while there is a search.
-  }, [search ? html : null, search, pm]);
+  }, [search ? html : null, search, redactOn]);
 
   const matchCount = lines ? totalMatches : htmlMatchCount;
 
@@ -2582,7 +2607,7 @@ function SearchableOutput({ html, htmlLines, lines, tone, pm, onSearch, onPathCl
       )}
       {lines !== undefined ? (
         useVirtual ? (
-          <VirtualLines visibleLines={lines} toneClass={toneClass} search={search} pm={pm} currentMatch={clampedCurrent} onSearch={onSearch ?? null} {...(onPathClick ? { onPathClick } : {})} {...(matchOffsets ? { matchOffsets } : {})} />
+          <VirtualLines visibleLines={lines} toneClass={toneClass} search={search} redact={redactOn} reveal={reveal} currentMatch={clampedCurrent} onSearch={onSearch ?? null} {...(onPathClick ? { onPathClick } : {})} {...(matchOffsets ? { matchOffsets } : {})} />
         ) : (
           <div className={`font-mono text-[13px] leading-6 whitespace-pre-wrap ${toneClass}`}>
             {lines.map((line, i) => {
@@ -2598,25 +2623,25 @@ function SearchableOutput({ html, htmlLines, lines, tone, pm, onSearch, onPathCl
               return (
                 <SelectableLine key={i} onSearch={onSearch ?? null}>
                   <div>{search
-                    ? highlightWithCurrent(pm ? line.replace(SECRET_RE, "[redacted by daimon]") : line, search, matchOffsets?.[i] ?? 0, clampedCurrent)
-                    : (pm ? redactNode(line) : (linkifyAll(line, onPathClick) || " "))}</div>
+                    ? highlightWithCurrent(redactOn ? line.replace(SECRET_RE, "[redacted by daimon]") : line, search, matchOffsets?.[i] ?? 0, clampedCurrent)
+                    : (redactOn ? redactNode(line, reveal) : (linkifyAll(line, onPathClick) || " "))}</div>
                 </SelectableLine>
               );
             })}
           </div>
         )
-      ) : html !== undefined && !search && !pm && (htmlLines ? htmlLines.length > VIRTUAL_THRESHOLD : lineCountOver(html, VIRTUAL_THRESHOLD)) ? (
+      ) : html !== undefined && !search && !(redactOn && hasSecret(stripHtml(html))) && (htmlLines ? htmlLines.length > VIRTUAL_THRESHOLD : lineCountOver(html, VIRTUAL_THRESHOLD)) ? (
         <VirtualHtmlLines html={html} htmlLines={htmlLines} />
       ) : html !== undefined ? (
         <pre className="whitespace-pre-wrap font-mono text-[13px] leading-[17px]">
           {search
-            ? highlightWithCurrent((pm ? redact(stripHtml(html)) : html.replace(/<[^>]+>/g, "")), search, 0, clampedCurrent)
-            : pm
-              // Presentation mode: strip ANSI/HTML tags to plain text FIRST, then redact. Secret
-              // patterns (NAME=value) are broken up by the ansi <span> tags, so redacting the raw
-              // html misses them — matching on plain text catches them. Colors are dropped here,
-              // which is an acceptable trade to guarantee no secret leaks on a shared screen.
-              ? <span>{redactNode(stripHtml(html))}</span>
+            ? highlightWithCurrent((redactOn ? redact(stripHtml(html)) : html.replace(/<[^>]+>/g, "")), search, 0, clampedCurrent)
+            : redactOn && hasSecret(stripHtml(html))
+              // Redact: strip ANSI/HTML tags to plain text FIRST, then redact. Secret patterns
+              // (NAME=value) are broken up by the ansi <span> tags, so redacting the raw html
+              // misses them — matching on plain text catches them. Colors are dropped only on
+              // lines that actually contain a secret (guarded by the test above), not everywhere.
+              ? <span>{redactNode(stripHtml(html), reveal)}</span>
               : <AnsiHtml html={html} />
           }
         </pre>
@@ -2628,6 +2653,11 @@ function SearchableOutput({ html, htmlLines, lines, tone, pm, onSearch, onPathCl
 
 function OutView({ out: rawOut, input = "", ctx = "", cwd, isLast = false, onSearch, onPathClick }: { out: Out; input?: string; ctx?: string; cwd?: string; isLast?: boolean; onSearch?: ((q: string) => void) | null; onPathClick?: (path: string) => void }) {
   const pm = useContext(PresentationModeContext);
+  const autoRedact = useAutoRedact();
+  // Redact secrets whenever presentation mode OR always-on auto-redact is active. Click-to-reveal
+  // is allowed only for auto-redact (not presentation mode — screenshare safety).
+  const redactOn = pm || autoRedact;
+  const reveal = autoRedact && !pm;
   // A user spec (~/.config/daimon/specs/) may claim a command's plaintext output and recast it
   // as a table/pairs/lines block. Only plain text is offered; structured kinds pass through.
   const specVer = useSpecsVersion();
@@ -2637,10 +2667,10 @@ function OutView({ out: rawOut, input = "", ctx = "", cwd, isLast = false, onSea
     return applySpec(input, text) ?? rawOut;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rawOut, input, specVer]);
-  // Content-based redaction at the render boundary: scrub secrets from the parsed output for
-  // EVERY kind in one place when presentation mode is on. Non-destructive — the stored block is
-  // untouched, so toggling presentation mode off restores the raw output.
-  const out = pm ? redactOut(specced) : specced;
+  // Content-based redaction at the render boundary. Structured kinds (table/pairs/json/…) are
+  // scrubbed to a placeholder here (no reveal); lines/ansi keep their raw text and are redacted
+  // in their sub-renderers, which support click-to-reveal under auto-redact.
+  const out = redactOn && specced.kind !== "lines" && specced.kind !== "ansi" ? redactOut(specced) : specced;
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
   const kubeDescribeInfo = parseKubeCmd(input);
 
@@ -2673,19 +2703,19 @@ function OutView({ out: rawOut, input = "", ctx = "", cwd, isLast = false, onSea
     const lang = detectLangHtml(input, rawHtml, rawOut.kind === "ansi" ? rawOut.lines : undefined);
     if (lang) {
       const raw = rawHtml.replace(/<[^>]+>/g, "");
-      return <CodeView text={pm ? redact(raw) : raw} lang={lang} />;
+      return <CodeView text={redactOn ? redact(raw) : raw} lang={lang} />;
     }
     // SearchableOutput redacts internally (with the amber highlight), so feed it the RAW html.
-    return <SearchableOutput html={rawHtml} htmlLines={rawOut.kind === "ansi" ? rawOut.lines : undefined} pm={pm} {...(onSearch != null ? { onSearch } : {})} {...(onPathClick ? { onPathClick } : {})} />;
+    return <SearchableOutput html={rawHtml} htmlLines={rawOut.kind === "ansi" ? rawOut.lines : undefined} redact={redactOn} reveal={reveal} {...(onSearch != null ? { onSearch } : {})} {...(onPathClick ? { onPathClick } : {})} />;
   }
 
   if (out.kind === "lines") {
     const rawLines = rawOut.kind === "lines" ? rawOut.lines : out.lines;
     const text = rawLines.join("\n");
     const lang = detectLang(input, text);
-    if (lang) return <CodeView text={pm ? redact(text) : text} lang={lang} />;
+    if (lang) return <CodeView text={redactOn ? redact(text) : text} lang={lang} />;
     // SearchableOutput redacts + highlights internally; feed RAW lines.
-    return <SearchableOutput lines={rawLines} {...(out.tone ? { tone: out.tone } : {})} pm={pm} {...(onSearch != null ? { onSearch } : {})} {...(onPathClick ? { onPathClick } : {})} />;
+    return <SearchableOutput lines={rawLines} {...(out.tone ? { tone: out.tone } : {})} redact={redactOn} reveal={reveal} {...(onSearch != null ? { onSearch } : {})} {...(onPathClick ? { onPathClick } : {})} />;
   }
 
   if (out.kind === "files")
@@ -2916,6 +2946,7 @@ function LinkCard({ p }: { p: LinkPreview }) {
 
 function BlockViewImpl({ block, modeActive = false, isPinned = false, isSelected = false, onPinToggle, onRerun, isLast, currentCtx = "", sessionId = "", isTuiActive = false, promptingForInput = false, onSearch, onPathClick }: { block: Block; modeActive?: boolean; isPinned?: boolean; isSelected?: boolean; onPinToggle?: (id: string) => void; onRerun: (cmd: string) => void; isLast?: boolean; currentCtx?: string; sessionId?: string; isTuiActive?: boolean; promptingForInput?: boolean; onSearch?: ((q: string) => void) | null; onPathClick?: (path: string) => void }) {
   const pm = useContext(PresentationModeContext);
+  const autoRedactInput = useAutoRedact();
   const ok = block.code === 0;
   const failed = !block.pending && !ok;
   const activityProbe = useSyncExternalStore(subscribeProbe, () => block.pending ? getLatestProbe(sessionId) : undefined, () => undefined);
@@ -3132,7 +3163,7 @@ function BlockViewImpl({ block, modeActive = false, isPinned = false, isSelected
           className={`min-w-0 whitespace-pre-wrap break-all text-left font-mono text-[14px] font-medium underline-offset-4 hover:underline ${failed ? "text-alarm" : "text-foreground"}`}
           title={block.input}
         >
-          {pm ? redactNode(block.input) : block.input}
+          {pm || autoRedactInput ? redactNode(block.input, autoRedactInput && !pm) : block.input}
         </button>
         {block.pending && (
           <button
