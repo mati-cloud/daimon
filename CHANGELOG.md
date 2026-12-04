@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.19.0](https://github.com/mati-cloud/daimon/compare/v0.18.0...v0.19.0) (2026-12-04)
+
+
+### Features
+
+* remove bundled zoxide and eza ([b83f9b8](https://github.com/mati-cloud/daimon/commit/b83f9b835d031199b4dce31beb162ca0ea172efc))
+* **ui,cli,daemon:** context delete, peek block output, datetime fmt, url launch ([f2e1335](https://github.com/mati-cloud/daimon/commit/f2e1335fcb0af114ef3f954702bb1ed669691cf4))
+* **ui,cli:** register plugin backgrounds, probe activity and command start hooks ([5722de7](https://github.com/mati-cloud/daimon/commit/5722de782574c177d9581aa404044f4b99b9441a))
+
 ## [0.18.0](https://github.com/mati-cloud/daimon/compare/v0.17.0...v0.18.0) (2026-12-02)
 
 
