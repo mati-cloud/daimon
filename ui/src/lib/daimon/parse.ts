@@ -702,29 +702,7 @@ export function tableHeader(firstLine: string): { starts: number[]; names: strin
 /** Slice a row by the header's column start positions. */
 export const tableRow = (starts: number[], l: string) =>
   starts.map((start, i) => l.slice(start, starts[i + 1] ?? l.length).trim());
-// Valid table: every row has a non-empty first cell and a second column
-const tableRowOk = (r: string[]) => !!r[0] && r[1] !== undefined;
 
-/**
- * Find a table that starts after an optional preamble (e.g. kubectl's "Syncing kubeconfig …"
- * banner printed before `get nodes`). Scans the first few lines for a header whose every
- * following non-blank line parses as a valid row. Returns the header, its rows, and how many
- * preamble lines precede it. Smart, not hardcoded: no banner-string matching.
- */
-function scanTable(lines: string[]): { head: string[]; rows: string[][]; preamble: number } | null {
-  const MAX_PREAMBLE = 5;
-  for (let i = 0; i < Math.min(MAX_PREAMBLE + 1, lines.length - 1); i++) {
-    const head = tableHeader(lines[i]!);
-    if (!head) continue;
-    const body = lines.slice(i + 1).filter(Boolean);
-    const rows = body.map((l) => tableRow(head.starts, l));
-    // Need real tabular data; ≥2 rows when there's a preamble keeps stray header-like lines out.
-    if (rows.length >= (i === 0 ? 1 : 2) && rows.every(tableRowOk)) {
-      return { head: head.names, rows, preamble: i };
-    }
-  }
-  return null;
-}
 
 const LOGFMT_RE = /^(\w[\w.-]*)=("(?:[^"\\]|\\.)*"|\S*)/;
 /** One logfmt line → its key/value pairs; null with fewer than two pairs. */
@@ -785,15 +763,6 @@ export function parse(rawText: string): Out[] {
   }
 
   const lines = text.split("\n");
-  if (lines.length >= 2) {
-    const t = scanTable(lines);
-    if (t) {
-      const table: Out = { kind: "table", head: t.head, rows: t.rows, accentCol: t.head.length - 1 };
-      return t.preamble > 0
-        ? [{ kind: "lines", lines: lines.slice(0, t.preamble) }, table]
-        : [table];
-    }
-  }
 
   // Logfmt: lines with key="value" or key=value pairs (at least time= and msg= or level=)
   {
@@ -1170,18 +1139,6 @@ export class OutputStream {
     const hasTotal = line0.startsWith("total ");
     if (lsCount >= 2 || (lsCount >= 1 && hasTotal)) {
       return [{ kind: "lslong", entries: [...this.ls, ...endLs], total: hasTotal ? line0.slice(6).trim() : "" }];
-    }
-
-    if (count >= 2) {
-      // Scan the whole line set so a table printed after a preamble banner (e.g. kubectl's
-      // "Syncing kubeconfig …") is still caught; preamble lines become a leading lines block.
-      const t = scanTable([...lines, ...end]);
-      if (t) {
-        const table: Out = { kind: "table", head: t.head, rows: t.rows, accentCol: t.head.length - 1 };
-        return t.preamble > 0
-          ? [{ kind: "lines", lines: [...lines, ...end].slice(0, t.preamble) }, table]
-          : [table];
-      }
     }
 
     const endFilled = end.filter((l) => !isBlank(l));

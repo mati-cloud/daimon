@@ -118,6 +118,8 @@ pub enum SessionCommand {
     /// Full completion: specs + filesystem + manpages via gc-suggest.
     /// `tab_id`: the session typed in — an ssh session completes from its remote folder.
     Complete { req_id: String, buffer: String, cwd: String, #[serde(default)] tab_id: Option<String> },
+    /// Spec-backed typo correction for a failed command (e.g. `git stauts` → `git status`).
+    Correct { req_id: String, buffer: String },
     /// Get files changed in a commit + commit body.
     CommitDetail { req_id: String, hash: String, cwd: String },
     /// Get unified diff for a single file in a commit.

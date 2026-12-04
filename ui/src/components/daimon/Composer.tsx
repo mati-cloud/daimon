@@ -193,8 +193,9 @@ export function Composer({
   }, [sessionId]);
   useEffect(() => { if (interactive) inputRef.current?.blur(); }, [interactive]);
 
-  // On mount: if there's a draft, position cursor at end
+  // On mount (e.g. tab switched back): grow to fit the restored draft and put the cursor at end.
   useEffect(() => {
+    autoResize();
     if (initialValue && inputRef.current) {
       const len = initialValue.length;
       inputRef.current.setSelectionRange(len, len);
@@ -503,6 +504,18 @@ export function Composer({
               <span className="text-muted-foreground/45">{ghost}</span>
             </div>
           )}
+          {/* Spaces are invisible in a mono textarea: mirror the buffer behind it, painting each
+              space as a faint middot (other chars transparent, so widths line up) so you can see
+              exactly where the blanks are. Off while masking a secret. */}
+          {!disabled && !secretInput && value.includes(" ") && (
+            <div className="pointer-events-none absolute top-0 left-0 right-0 font-mono text-[14px] leading-6 whitespace-pre-wrap break-words" aria-hidden>
+              {value.split("").map((ch, i) =>
+                ch === " "
+                  ? <span key={i} className="text-muted-foreground/30">·</span>
+                  : <span key={i} className="text-transparent">{ch}</span>
+              )}
+            </div>
+          )}
           <textarea
             ref={inputRef}
             data-composer=""
@@ -534,6 +547,12 @@ export function Composer({
             className={`relative w-full resize-none bg-transparent font-mono text-[14px] leading-6 text-foreground [caret-color:var(--color-foreground)] outline-none placeholder:text-muted-foreground/40 ${secretInput ? "[-webkit-text-security:disc]" : ""}`}
             style={{ height: "1.5rem", overflowY: "hidden", minHeight: "1.5rem" }}
           />
+          {!disabled && value.includes("\n") && (
+            <div className="pointer-events-none mt-0.5 flex gap-2 font-mono text-[10px] text-muted-foreground/40 select-none">
+              <span><kbd className="text-muted-foreground/60">⏎</kbd> run</span>
+              <span><kbd className="text-muted-foreground/60">⇧⏎</kbd> newline</span>
+            </div>
+          )}
         </div>
       </div>
     </div>

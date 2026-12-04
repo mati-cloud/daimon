@@ -108,7 +108,7 @@ fn fetch(url: &str, max: usize, accept: &str) -> Option<(Vec<u8>, String)> {
                 "--max-redirs", "0",
                 "--proto", "=http,https",
                 "--resolve", &format!("{host}:{port}:{ip}"),
-                "-A", "Mozilla/5.0 (compatible; daimon-link-preview)",
+                "-A", "Mozilla/5.0 (compatible; daimon-link-preview; +https://github.com/mati-cloud/daimon)",
                 "-H", &format!("Accept: {accept}"),
                 // Redirect target (empty if none) and content type go to stderr, apart from the body.
                 "-w", "%{stderr}%{redirect_url}\n%{content_type}",

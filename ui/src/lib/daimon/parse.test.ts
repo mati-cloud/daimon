@@ -21,35 +21,6 @@ test("cursor-up multi-line redraw collapses to the final frame", () => {
   expect(lines).toEqual(["bar 99%", "bar 99%"]);
 });
 
-// A table printed after a preamble banner (kubectl via a wrapper that logs first) still renders
-// as a table, with the banner kept as a leading lines block.
-test("table after a preamble banner is detected", () => {
-  const raw =
-    "Syncing kubeconfig with registry\n" +
-    "NAME    STATUS   ROLES          AGE   VERSION\n" +
-    "kcp-1   Ready    control-plane  25d   v1.34.8\n" +
-    "wrk-1   Ready    <none>         25d   v1.34.8\n";
-  const out = parseOutput(raw, "u8s kubectl get nodes");
-  const table = out.find((o) => o.kind === "table");
-  expect(table).toBeDefined();
-  expect((table as { head: string[] }).head).toEqual(["NAME", "STATUS", "ROLES", "AGE", "VERSION"]);
-  expect((table as { rows: string[][] }).rows.length).toBe(2);
-  expect(out.some((o) => o.kind === "lines")).toBe(true);
-});
 
-// Same, through the streaming parser (the live-render path).
-test("table after a preamble banner is detected while streaming", () => {
-  const raw =
-    "Syncing kubeconfig with registry\n" +
-    "NAME    STATUS   ROLES          AGE   VERSION\n" +
-    "kcp-1   Ready    control-plane  25d   v1.34.8\n" +
-    "wrk-1   Ready    <none>         25d   v1.34.8\n";
-  const s = new OutputStream("u8s kubectl get nodes");
-  s.push(raw);
-  const out = s.snapshot(raw, undefined, true);
-  const table = out.find((o) => o.kind === "table");
-  expect(table).toBeDefined();
-  expect((table as { rows: string[][] }).rows.length).toBe(2);
-});
 
 

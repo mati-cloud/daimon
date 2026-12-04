@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { Keys } from "./Kbd";
 import { MarkdownDiffView, MarkdownModeToggle } from "./MarkdownDiffView";
 import { isMarkdownPath, useMarkdownRendered, toggleMarkdownRendered } from "@/lib/daimon/markdownMode";
+import { Skeleton } from "@/components/ui/skeleton";
+import { suggestFixes } from "@/lib/daimon/fixups";
 import { fetchLinkPreview, previewUrls, useLinkPreviewsEnabled, useRemoteImage, type LinkPreview } from "@/lib/daimon/linkPreview";
 import { displayPath } from "@/lib/daimon/world";
 import { fmtDateTime } from "@/lib/daimon/datetime";
@@ -553,7 +555,11 @@ function FileDiffView({ fullHash, filePath, cwd, search = "" }: { fullHash: stri
     shell.getFileDiff(fullHash, filePath, cwd).then(setDiff);
   }, [fullHash, filePath, cwd]);
 
-  if (diff === "loading") return <p className="py-1 font-mono text-[13px] text-muted-foreground">Loading diff…</p>;
+  if (diff === "loading") return (
+    <div className="py-1 space-y-1" aria-label="Loading diff">
+      {[88, 72, 95, 60, 80].map((w, i) => <Skeleton key={i} className="h-4" style={{ width: `${w}%` }} />)}
+    </div>
+  );
   if (!diff.trim()) return <p className="py-1 font-mono text-[13px] text-muted-foreground">No diff available.</p>;
 
   if (mdRendered && isMarkdownPath(filePath)) return <MarkdownDiffView raw={diff} path={filePath} cwd={cwd} />;
@@ -578,7 +584,11 @@ function CommitDetailView({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fullHash, cwd]);
 
-  if (detail === "loading") return <p className="py-2 font-mono text-[13px] text-muted-foreground">Loading…</p>;
+  if (detail === "loading") return (
+    <div className="py-2 space-y-1.5" aria-label="Loading commit">
+      {[70, 90, 55].map((w, i) => <Skeleton key={i} className="h-4" style={{ width: `${w}%` }} />)}
+    </div>
+  );
   if (!detail || detail.files.length === 0) return <p className="py-2 font-mono text-[13px] text-muted-foreground">No file changes.</p>;
 
   return (
@@ -1546,15 +1556,29 @@ function humanBytes(raw: string): string {
   return raw;
 }
 
+/** Top-right hover button that copies `text` to the clipboard. */
+function CopyBtn({ text, className = "" }: { text: string; className?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      onClick={(e) => { e.stopPropagation(); navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1200); }}
+      className={`rounded border border-line/40 bg-card px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:text-foreground transition-colors z-10 ${className}`}
+    >{done ? "copied" : "copy"}</button>
+  );
+}
+
 function PrettyView({ format, text }: { format: "json" | "yaml"; text: string }) {
   const [raw, setRaw] = useState(false);
   if (raw) {
     return (
       <div className="relative">
-        <button
-          onClick={() => setRaw(false)}
-          className="absolute right-1 top-1 rounded border border-line/40 bg-card px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:text-foreground transition-colors z-10"
-        >pretty</button>
+        <div className="absolute right-1 top-1 flex gap-1 z-10">
+          <CopyBtn text={text} />
+          <button
+            onClick={() => setRaw(false)}
+            className="rounded border border-line/40 bg-card px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+          >pretty</button>
+        </div>
         <pre className="whitespace-pre-wrap font-mono text-[13px] leading-6 text-foreground">{text}</pre>
       </div>
     );
@@ -1619,10 +1643,13 @@ function PrettyView({ format, text }: { format: "json" | "yaml"; text: string })
       });
   return (
     <div className="relative">
-      <button
-        onClick={() => setRaw(true)}
-        className="absolute right-1 top-1 rounded border border-line/40 bg-card px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:text-foreground transition-colors z-10"
-      >raw</button>
+      <div className="absolute right-1 top-1 flex gap-1 z-10">
+        <CopyBtn text={text} />
+        <button
+          onClick={() => setRaw(true)}
+          className="rounded border border-line/40 bg-card px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:text-foreground transition-colors"
+        >raw</button>
+      </div>
       <pre className="whitespace-pre-wrap font-mono text-[13px] leading-6">{highlighted}</pre>
     </div>
   );
@@ -1939,7 +1966,9 @@ function ExpandableTableView({ out, input, ctx }: { out: Extract<Out, { kind: "t
   };
 
   return (
-    <table className="w-full border-collapse text-left">
+    <div className="relative">
+      <CopyBtn text={[out.head.join("\t"), ...out.rows.map((r) => r.join("\t"))].join("\n")} className="absolute right-0 top-0" />
+      <table className="w-full border-collapse text-left">
       <thead>
         <tr>
           {kubeInfo && <th className="w-4 border-b border-line pb-1.5" />}
@@ -1994,6 +2023,7 @@ function ExpandableTableView({ out, input, ctx }: { out: Extract<Out, { kind: "t
         })}
       </tbody>
     </table>
+    </div>
   );
 }
 
@@ -2755,6 +2785,42 @@ function outputText(out: Out[], limit = Infinity): string {
   ).join("\n");
 }
 
+/** Suggested next commands under a failed block (command not found → install, typo → fix, …).
+    Rule-based from the block's command + exit code + output; click to run. Nothing when no rule hits. */
+function FixBar({ block, onRerun }: { block: Block; onRerun: (cmd: string) => void }) {
+  const ruleFixes = useMemo(
+    () => suggestFixes(block.input, block.code, outputText(block.out, 8192)),
+    [block.input, block.code, block.out],
+  );
+  // Spec-backed typo correction comes from the daemon (shell.correct), not guessed in JS.
+  const [corrected, setCorrected] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setCorrected(null);
+    if (block.code !== 0 && block.input.trim()) {
+      shell.correct(block.input).then((c) => { if (live && c && c !== block.input.trim()) setCorrected(c); });
+    }
+    return () => { live = false; };
+  }, [block.input, block.code]);
+  const fixes = corrected
+    ? [{ label: corrected, command: corrected }, ...ruleFixes.filter((f) => f.command !== corrected)].slice(0, 3)
+    : ruleFixes;
+  if (fixes.length === 0) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <span className="font-mono text-[11px] text-muted-foreground/50">try:</span>
+      {fixes.map((f) => (
+        <button
+          key={f.command}
+          onClick={() => onRerun(f.command)}
+          title={f.command}
+          className="rounded-md border border-signal/30 bg-signal/5 px-2 py-0.5 font-mono text-[11px] text-signal hover:bg-signal/15 transition-colors cursor-pointer"
+        >{f.label}</button>
+      ))}
+    </div>
+  );
+}
+
 /** Open Graph cards under a finished block for the URLs in its output (Settings → Terminal → Link previews). */
 function LinkPreviews({ out }: { out: Out[] }) {
   const pm = useContext(PresentationModeContext);
@@ -2768,19 +2834,42 @@ function LinkPreviews({ out }: { out: Out[] }) {
     return () => clearTimeout(t);
   }, [out, enabled, pm]);
   const [previews, setPreviews] = useState<LinkPreview[]>([]);
+  const [loading, setLoading] = useState(false);
   useEffect(() => {
     let live = true;
     setPreviews([]);
+    setLoading(urls.length > 0);
     if (urls.length === 0) return;
     Promise.all(urls.map(fetchLinkPreview)).then((ps) => {
-      if (live) setPreviews(ps.filter((p): p is LinkPreview => !!p && !!(p.title || p.description)));
+      if (!live) return;
+      // Different URLs can resolve to the same card (same site + title); show each distinct one once.
+      const seen = new Set<string>();
+      setPreviews(ps.filter((p): p is LinkPreview => {
+        if (!p || !(p.title || p.description)) return false;
+        const id = `${p.siteName ?? ""}\u0000${p.title ?? ""}\u0000${p.description ?? ""}`;
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      }));
+      setLoading(false);
     });
     return () => { live = false; };
   }, [urls.join("\n")]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (loading) {
+    return (
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        {urls.map((u) => <Skeleton key={u} className="h-[72px] w-full" />)}
+      </div>
+    );
+  }
   if (previews.length === 0) return null;
   return (
-    <div className="mt-3 flex flex-col gap-2">
-      {previews.map((p) => <LinkCard key={p.url} p={p} />)}
+    <div className="mt-3 grid grid-cols-3 gap-2">
+      {previews.map((p) => (
+        <div key={p.url} className="animate-in fade-in duration-300">
+          <LinkCard p={p} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -2798,7 +2887,7 @@ function LinkCard({ p }: { p: LinkPreview }) {
     <a
       href={p.url}
       onClick={(e) => { e.preventDefault(); openInBrowser(p.url); }}
-      className="group/card flex max-w-[560px] overflow-hidden rounded-md border border-line/50 bg-card/40 transition-colors hover:border-signal/40 hover:bg-card/70 cursor-pointer"
+      className="group/card flex min-w-0 overflow-hidden rounded-md border border-line/50 bg-card/40 transition-colors hover:border-signal/40 hover:bg-card/70 cursor-pointer"
     >
       <span className="w-[3px] shrink-0 bg-signal/60" aria-hidden />
       <span className="flex min-w-0 flex-1 flex-col gap-1 px-3 py-2.5">
@@ -3175,6 +3264,7 @@ function BlockViewImpl({ block, modeActive = false, isPinned = false, isSelected
           </div>
         </div>
       )}
+      {failed && !block.pending && <FixBar block={block} onRerun={onRerun} />}
       {(!isTuiActive || !tuiGridHasContent) && !block.pending && block.out.length > 0 && <LinkPreviews out={block.out} />}
     </article>
   );

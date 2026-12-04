@@ -151,6 +151,12 @@ pub async fn dispatch(cmd: SessionCommand, mgr: Arc<Mutex<SessionManager>>, db: 
             let data = tokio::task::spawn_blocking(move || crate::complete::complete(&buffer, &cwd, remote.as_deref(), &cd_hist)).await.unwrap_or_default();
             Some(SessionEvent::Response { req_id, ok: true, data })
         }
+        SessionCommand::Correct { req_id, buffer } => {
+            let data = tokio::task::spawn_blocking(move || {
+                daimon_complete::correct(&buffer).map(serde_json::Value::String).unwrap_or(serde_json::Value::Null)
+            }).await.unwrap_or(serde_json::Value::Null);
+            Some(SessionEvent::Response { req_id, ok: true, data })
+        }
         SessionCommand::CommitDetail { req_id, hash, cwd } => {
             let data = tokio::task::spawn_blocking(move || crate::commands::git_commit_detail(&hash, &cwd)).await.unwrap_or_default();
             Some(SessionEvent::Response { req_id, ok: true, data })

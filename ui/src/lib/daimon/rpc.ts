@@ -340,6 +340,9 @@ export const shell = {
   /** `tabId`: the session typed in — an ssh session completes paths from its remote folder. */
   completeNative:      (buffer: string, cwd: string, tabId?: string) =>
     request<{ text: string; description?: string; kind: string }[]>({ type: "complete", buffer, cwd, ...(tabId ? { tab_id: tabId } : {}) }),
+  /** Spec-backed typo correction for a failed command, or null when nothing's close. */
+  correct:             (buffer: string) =>
+    request<string | null>({ type: "correct", buffer }),
   getCompletions:      () => Promise.resolve([] as { value: string; description?: string }[]),
   getFlagType:         () => Promise.resolve("unknown" as const),
   getBuiltinPathKind:  () => Promise.resolve(null as "file" | "dir" | "path" | null),
