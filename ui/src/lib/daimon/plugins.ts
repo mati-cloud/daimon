@@ -81,6 +81,10 @@ export type SettingsPanel = { id: string; label: string; render: ComponentType }
  *  glass <main>, so the user's "Background opacity"/"blur" still apply over it: read
  *  `--bg-alpha` / `--glass-blur` off document.documentElement to match. */
 export type Background = { id: string; render: ComponentType };
+/** A layer drawn inside the glass <main> but behind the terminal content — so it is NOT
+ *  blurred by the glass (unlike a Background), yet still sits behind the text. `render` is a
+ *  React component with no props; mount a <canvas> and draw there. */
+export type Midground = { id: string; render: ComponentType };
 
 const headerButtons = createRegistry<HeaderButton>();
 const statusItems = createRegistry<RegisteredStatusItem>();
@@ -88,7 +92,8 @@ const shortcuts = createRegistry<Shortcut>();
 const watchedEnv = createRegistry<WatchedEnv>();
 const settingsPanels = createRegistry<SettingsPanel>();
 const backgrounds = createRegistry<Background>();
-const registries = [headerButtons, statusItems, shortcuts, watchedEnv, settingsPanels, backgrounds];
+const midgrounds = createRegistry<Midground>();
+const registries = [headerButtons, statusItems, shortcuts, watchedEnv, settingsPanels, backgrounds, midgrounds];
 let statusSerial = 0;
 
 /** Put a button/badge into the header's right-side slot. Registering an id again replaces it.
@@ -123,6 +128,14 @@ export function registerBackground(id: string, render: ComponentType) {
 }
 
 export const useBackgrounds = (): readonly Background[] => backgrounds.use();
+
+/** Register a layer inside the glass (behind the terminal content, not blurred by the glass).
+ *  Registering an id again replaces it. */
+export function registerMidground(id: string, render: ComponentType) {
+  midgrounds.add({ id, render });
+}
+
+export const useMidgrounds = (): readonly Midground[] => midgrounds.use();
 
 // ── Keyboard shortcuts ───────────────────────────────────────────────────────────────────
 
@@ -275,6 +288,7 @@ export const pluginApi = {
   registerShortcut,
   registerSettingsPanel,
   registerBackground,
+  registerMidground,
   useShellContext,
   onShellContext,
   onCommandStart,

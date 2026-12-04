@@ -86,6 +86,10 @@ declare module "daimon" {
    *  <main>, so the user's "Background opacity"/"blur" still apply over it: read `--bg-alpha`
    *  and `--glass-blur` off document.documentElement to match. Registering an id again replaces it. */
   export function registerBackground(id: string, render: ComponentType): void;
+  /** Register a layer inside the glass but behind the terminal content — so, unlike a
+   *  background, it is NOT blurred by the glass, yet still sits behind the text. `render` is a
+   *  React component (no props); mount a <canvas> and draw there. Registering an id again replaces it. */
+  export function registerMidground(id: string, render: ComponentType): void;
   /** Open an http(s) URL in the system browser. */
   export function openUrl(url: string): void;
   /** daimon's keyboard-hint chips: <Keys combo="⌘⇧T" size="xs" />. */

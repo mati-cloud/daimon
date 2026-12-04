@@ -1,7 +1,7 @@
 import React from "react";
 import { createPortal } from "react-dom";
 import { ServerIcon } from "lucide-react";
-import { useHeaderButtons, useStatusItems, useBackgrounds, useShellContext, reportPluginError, type UseStatusItem } from "@/lib/daimon/plugins";
+import { useHeaderButtons, useStatusItems, useBackgrounds, useMidgrounds, useShellContext, reportPluginError, type UseStatusItem } from "@/lib/daimon/plugins";
 
 /** Built in (not a plugin, so it can't be missing or unapproved): where commands run when
  *  the focused tab is in an SSH session. Gone as soon as the local prompt is back. */
@@ -114,5 +114,20 @@ export function BackgroundSlot() {
       ))}
     </div>,
     document.body,
+  );
+}
+
+/** Plugin-registered midgrounds: a layer inside the glass <main> but behind the terminal
+ *  content, so the glass blur does NOT apply to it. Mount as the first child of <main>; it
+ *  fills the element (absolute inset-0) behind the content, which paints on top. */
+export function MidgroundSlot() {
+  const midgrounds = useMidgrounds();
+  if (midgrounds.length === 0) return null;
+  return (
+    <div className="absolute inset-0 z-0 pointer-events-none">
+      {midgrounds.map(({ id, render: R }) => (
+        <PluginBoundary key={id} id={id}><R /></PluginBoundary>
+      ))}
+    </div>
   );
 }

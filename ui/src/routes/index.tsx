@@ -29,7 +29,7 @@ import { CommandPalette } from "@/components/daimon/CommandPalette";
 import { Composer } from "@/components/daimon/Composer";
 import { DaimonToaster } from "@/components/daimon/DaimonToaster";
 import { GlobalSearch } from "@/components/daimon/GlobalSearch";
-import { HeaderButtonSlot, StatusItemSlot } from "@/components/daimon/HeaderExtension";
+import { HeaderButtonSlot, StatusItemSlot, MidgroundSlot } from "@/components/daimon/HeaderExtension";
 import { HistoryPanel } from "@/components/daimon/HistoryPanel";
 import { setKeysHidden } from "@/components/daimon/Kbd";
 import { KeyboardShortcutsModal } from "@/components/daimon/KeyboardShortcutsModal";
@@ -2583,6 +2583,7 @@ export function Daimon() {
 
             {/* Main */}
             <main className="relative flex min-w-0 flex-1 flex-col bg-background/70 glass chrome-surface">
+              <MidgroundSlot />
               <GlobalSearch
                 open={globalSearchOpen}
                 query={globalSearchQuery}
