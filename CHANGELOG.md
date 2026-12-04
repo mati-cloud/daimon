@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/mati-cloud/daimon/compare/v0.19.0...v0.20.0) (2026-12-04)
+
+
+### Features
+
+* **ui,cli:** add registerMidground plugin layer behind terminal content ([5296101](https://github.com/mati-cloud/daimon/commit/52961019243e849e47ce8c69f397f6ebc94872ae))
+
 ## [0.19.0](https://github.com/mati-cloud/daimon/compare/v0.18.0...v0.19.0) (2026-12-04)
 
 
