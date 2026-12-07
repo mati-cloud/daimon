@@ -11,6 +11,7 @@ import { suggestFixes } from "@/lib/daimon/fixups";
 import { useAutoRedact } from "@/lib/daimon/redactMode";
 import { fetchLinkPreview, previewUrls, useLinkPreviewsEnabled, useRemoteImage, type LinkPreview } from "@/lib/daimon/linkPreview";
 import { displayPath } from "@/lib/daimon/world";
+import { getTextPatterns, useTextPatterns } from "@/lib/daimon/plugins";
 import { fmtDateTime } from "@/lib/daimon/datetime";
 import { shell, getLatestProbe, subscribeProbe, openInBrowser, type ActivityProbe, type ProbeProcess } from "@/lib/daimon/rpc";
 import { sendRaw, resizePty, getTuiReplayBuffer, getAltScreen, onAltScreenChange, takeRedraw, STREAMING_INTERACTIVE_RE, abandonRun, looksLikeYaml, splitHtmlLines } from "@/lib/daimon/shell";
@@ -373,6 +374,19 @@ function linkifyAll(text: string, onPathClick: ((path: string) => void) | undefi
           </button>
         ),
       });
+    }
+  }
+
+  // Plugin-registered patterns (e.g. ticket ids). Skip spans overlapping a URL/path/earlier match.
+  for (const pat of getTextPatterns()) {
+    const re = new RegExp(pat.regex.source, pat.regex.flags.includes("g") ? pat.regex.flags : pat.regex.flags + "g");
+    while ((m = re.exec(text)) !== null) {
+      if (m[0].length === 0) { re.lastIndex++; continue; }
+      const start = m.index, end = m.index + m[0].length;
+      if (chunks.some((c) => start < c.end && end > c.start)) continue;
+      let node: React.ReactNode;
+      try { node = pat.render(m); } catch { continue; }
+      chunks.push({ start, end, node: <React.Fragment key={key++}>{node}</React.Fragment> });
     }
   }
 
@@ -2470,6 +2484,7 @@ function VirtualLines({ visibleLines, toneClass, search, redact: redactOn, revea
 }) {
   const parentRef = useRef<HTMLDivElement>(null);
   const capturing = useContext(CaptureModeContext);
+  useTextPatterns(); // re-linkify when a plugin registers/changes output patterns
   const rowVirtualizer = useVirtualizer({
     count: visibleLines.length,
     getScrollElement: () => parentRef.current,

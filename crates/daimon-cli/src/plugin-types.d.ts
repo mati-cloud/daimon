@@ -90,6 +90,13 @@ declare module "daimon" {
    *  background, it is NOT blurred by the glass, yet still sits behind the text. `render` is a
    *  React component (no props); mount a <canvas> and draw there. Registering an id again replaces it. */
   export function registerMidground(id: string, render: ComponentType): void;
+  /** A clickable pattern in command output. `regex` is matched against each plain-text output
+   *  line; `render` turns a match (a RegExpExecArray) into a node, e.g. a link. Match the
+   *  smallest span — spans overlapping a URL, a path, or an earlier pattern are skipped. */
+  export type TextPattern = { regex: RegExp; render: (match: RegExpExecArray) => ReactNode };
+  /** Make a pattern in command output clickable (e.g. turn a ticket id into a link).
+   *  Registering an id again replaces it. */
+  export function registerTextPattern(id: string, pattern: TextPattern): void;
   /** Open an http(s) URL in the system browser. */
   export function openUrl(url: string): void;
   /** daimon's keyboard-hint chips: <Keys combo="⌘⇧T" size="xs" />. */

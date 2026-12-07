@@ -85,6 +85,10 @@ export type Background = { id: string; render: ComponentType };
  *  blurred by the glass (unlike a Background), yet still sits behind the text. `render` is a
  *  React component with no props; mount a <canvas> and draw there. */
 export type Midground = { id: string; render: ComponentType };
+/** Makes a pattern in command output clickable. `regex` is matched (with a fresh `g` copy) against
+ *  each plain-text output line; `render` turns a match into a node (e.g. a link). Match the smallest
+ *  span — overlaps with URLs/paths or an earlier pattern are skipped. */
+export type TextPattern = { id: string; regex: RegExp; render: (match: RegExpExecArray) => ReactNode };
 
 const headerButtons = createRegistry<HeaderButton>();
 const statusItems = createRegistry<RegisteredStatusItem>();
@@ -93,7 +97,8 @@ const watchedEnv = createRegistry<WatchedEnv>();
 const settingsPanels = createRegistry<SettingsPanel>();
 const backgrounds = createRegistry<Background>();
 const midgrounds = createRegistry<Midground>();
-const registries = [headerButtons, statusItems, shortcuts, watchedEnv, settingsPanels, backgrounds, midgrounds];
+const textPatterns = createRegistry<TextPattern>();
+const registries = [headerButtons, statusItems, shortcuts, watchedEnv, settingsPanels, backgrounds, midgrounds, textPatterns];
 let statusSerial = 0;
 
 /** Put a button/badge into the header's right-side slot. Registering an id again replaces it.
@@ -136,6 +141,17 @@ export function registerMidground(id: string, render: ComponentType) {
 }
 
 export const useMidgrounds = (): readonly Midground[] => midgrounds.use();
+
+/** Make a pattern in command output clickable (e.g. a ticket id into a link). Registering an
+ *  id again replaces it. */
+export function registerTextPattern(id: string, pattern: Omit<TextPattern, "id">) {
+  textPatterns.add({ id, ...pattern });
+}
+
+/** Current output text patterns; snapshot for use inside the linkifier. */
+export const getTextPatterns = (): readonly TextPattern[] => textPatterns.get();
+/** Subscribe to text-pattern changes so output re-linkifies when a plugin (re)loads. */
+export const useTextPatterns = (): readonly TextPattern[] => textPatterns.use();
 
 // ── Keyboard shortcuts ───────────────────────────────────────────────────────────────────
 
@@ -289,6 +305,7 @@ export const pluginApi = {
   registerSettingsPanel,
   registerBackground,
   registerMidground,
+  registerTextPattern,
   useShellContext,
   onShellContext,
   onCommandStart,
