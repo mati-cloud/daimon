@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.21.0](https://github.com/mati-cloud/daimon/compare/v0.20.0...v0.21.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* **ui:** redactNode now takes optional `reveal` param; callers passing redacted blocks must update signatures.
+
+### Features
+
+* **cli,ui,daemon:** spec-backed typo correction and failed-command fixes ([1aab07f](https://github.com/mati-cloud/daimon/commit/1aab07f042c045bd763494025944c2d2086e40e0))
+* **daemon,cli,ui:** learn from history—remember and suggest past fixes ([651ba94](https://github.com/mati-cloud/daimon/commit/651ba94713808a911f36bf469d90704bfff9df10))
+* **daemon,ui:** redact secrets from disk history and add click-to-reveal for structured fields ([e2d63d0](https://github.com/mati-cloud/daimon/commit/e2d63d0eed933f3b95e36f94adee118816f53829))
+* **ui:** auto-redact secrets with per-secret click-to-reveal ([10f0e67](https://github.com/mati-cloud/daimon/commit/10f0e6792fc501d74fcf268a64f665a45b767cb7))
+
 ## [0.20.0](https://github.com/mati-cloud/daimon/compare/v0.19.0...v0.20.0) (2026-12-04)
 
 
