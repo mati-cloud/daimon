@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.0](https://github.com/mati-cloud/daimon/compare/v0.21.0...v0.22.0) (2026-12-07)
+
+
+### Features
+
+* **ui,cli:** make command output patterns clickable via plugin api ([39c89fb](https://github.com/mati-cloud/daimon/commit/39c89fb0795c45272698af81209607a16f2cdb56))
+
 ## [0.21.0](https://github.com/mati-cloud/daimon/compare/v0.20.0...v0.21.0) (2026-12-07)
 
 
